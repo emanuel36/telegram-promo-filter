@@ -1,0 +1,68 @@
+# Filtro de promoções do Telegram
+
+Lê os posts novos de todos os canais em que a sua conta está e te avisa, por um bot seu, quando
+um post contém uma das suas palavras-chave. O aviso traz o canal, a palavra que bateu, um trecho
+do post e o link para abri-lo.
+
+Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privadas ficam de fora.
+
+## Organização
+
+| Item | Para que serve |
+|------|----------------|
+| `keywords.txt` | Sua lista, uma linha por item (criada na primeira execução) |
+| `.env` | Credenciais (a partir do `.env.example`) |
+| `user.session`, `bot.session` | Logins salvos; trate como senha |
+| `install.sh` | Instala como serviço que sobe com o computador |
+| `deploy/` | Modelo do serviço systemd |
+
+## Preparação (uma vez)
+
+1. **Bot de avisos:** no Telegram, fale com o @BotFather, use `/newbot` e guarde o token. Abra o
+   bot criado e toque em **Iniciar**; sem isso ele não consegue te mandar mensagens.
+2. **Acesso da conta:** em my.telegram.org, entre em **API development tools**, crie um app
+   qualquer e guarde o `api_id` e o `api_hash`.
+3. **Seu id:** fale com o @userinfobot e guarde o número que ele mostra.
+4. **Configuração:** copie `.env.example` para `.env` e preencha os quatro valores.
+5. **Login da conta:** rode `uv run promo-filter --login` e informe o telefone e o código que o
+   Telegram enviar.
+6. **Serviço:** rode `bash install.sh`. A partir daí, o filtro sobe com o computador e reinicia
+   sozinho se cair.
+
+## Uso
+
+**Comandos no bot** (só respondem a você):
+
+| Comando | Efeito |
+|---------|--------|
+| `/add air fryer` | Adiciona uma expressão |
+| `/add iphone -capinha` | Adiciona com exclusão |
+| `/del air fryer` | Remove |
+| `/list` | Mostra a lista |
+
+**Arquivo `keywords.txt`:** pode ser editado à mão; o filtro relê sozinho. Linhas com `#` são
+comentários.
+
+**Como a comparação funciona:**
+- **Maiúsculas e acentos** não importam.
+- **Expressões** como `air fryer` precisam aparecer juntas; `airfryer` não conta.
+- **Começo de palavra:** `ssd` pega "SSDs", mas não "nossd".
+- **Exclusões:** `iphone -capinha` ignora o post quando "capinha" também aparece.
+- **Repetições:** o mesmo post em vários canais gera um aviso só a cada 10 minutos.
+- **Só o que chega:** posts publicados com o filtro desligado não são verificados.
+
+**Logs:** `journalctl --user -u promo-filter -f`.
+
+**Se o serviço parar sozinho** (sessão expirada, token ou `.env` inválido), ele não reinicia em
+loop; o motivo aparece nos logs. Corrija, rode `systemctl --user stop promo-filter`, refaça
+`uv run promo-filter --login` se for a sessão e depois `systemctl --user restart promo-filter`.
+
+## Migrar para uma VPS
+
+A mesma sessão nunca pode rodar em duas máquinas ao mesmo tempo: o Telegram invalida o login e
+as duas param. Siga esta ordem:
+
+1. **No computador:** `systemctl --user disable --now promo-filter`.
+2. **Copie** a pasta inteira (com `.env` e os arquivos `.session`) para a VPS.
+3. **Na VPS:** instale o `uv` e rode `bash install.sh`. Se o `loginctl enable-linger` falhar
+   por permissão, rode `sudo loginctl enable-linger $USER`.
