@@ -58,6 +58,28 @@ comentários.
 loop; o motivo aparece nos logs. Corrija, rode `systemctl --user stop promo-filter`, refaça
 `uv run promo-filter --login` se for a sessão e depois `systemctl --user restart promo-filter`.
 
+## Rodar num tablet ou celular Android
+
+Funciona pelo Termux, que é um terminal Linux para Android. Termux e Termux:Boot devem vir da
+mesma fonte: GitHub ou F-Droid. A versão da Play Store não serve.
+
+1. **Pare a outra máquina** (`systemctl --user disable --now promo-filter`). A mesma sessão
+   nunca roda em dois lugares.
+2. **Copie a pasta** (com `.env`, os `.session` e o `keywords.txt`) para a home do Termux.
+3. **No Termux:** `bash install-termux.sh`. Ele instala o Python, cria o serviço e o deixa
+   pronto para subir com o aparelho.
+4. **Abra o Termux:Boot uma vez,** para o Android permitir que ele rode na inicialização.
+5. **Bateria:** em Configurações → Aplicativos → Termux → Bateria, deixe **sem restrições**. Em
+   Samsung, tire o Termux de "apps em suspensão".
+
+**Comandos no Termux:**
+
+| Ação | Comando |
+|------|---------|
+| Logs | `tail -f $PREFIX/var/log/sv/promo-filter/current` |
+| Reiniciar | `sv restart promo-filter` |
+| Parar | `sv down promo-filter` |
+
 ## Migrar para uma VPS
 
 A mesma sessão nunca pode rodar em duas máquinas ao mesmo tempo: o Telegram invalida o login e
