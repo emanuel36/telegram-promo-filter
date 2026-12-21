@@ -1,0 +1,61 @@
+"""Alert text, message links and suppression of reposts."""
+
+import time
+from collections.abc import Callable
+
+from promo_filter.matching import Rule, normalize
+
+SNIPPET_CHARS = 300
+
+
+def message_link(username: str | None, channel_id: int, msg_id: int) -> str:
+    """Build a t.me link to a channel post.
+
+    Args:
+        username: The channel's public username, or None for a private channel.
+        channel_id: The channel id, bare or with the ``-100`` prefix.
+        msg_id: The post id.
+
+    Returns:
+        A public link, or a ``t.me/c`` link that opens for channel members.
+    """
+    if username:
+        return f"https://t.me/{username}/{msg_id}"
+    bare = str(abs(channel_id))
+    if channel_id < 0 and bare.startswith("100"):
+        bare = bare[3:]
+    return f"https://t.me/c/{bare}/{msg_id}"
+
+
+class Deduper:
+    """Report texts already seen within a time window.
+
+    Args:
+        window_s: How long a text counts as seen, in seconds.
+        clock: Monotonic time source.
+    """
+
+    def __init__(
+        self, window_s: float = 600, clock: Callable[[], float] = time.monotonic
+    ) -> None:
+        self._window_s = window_s
+        self._clock = clock
+        self._seen: dict[str, float] = {}
+
+    def is_duplicate(self, text: str) -> bool:
+        """Return True when the same text was seen within the window; record it otherwise."""
+        now = self._clock()
+        self._seen = {k: t for k, t in self._seen.items() if now - t <= self._window_s}
+        key = normalize(text)
+        if key in self._seen:
+            return True
+        self._seen[key] = now
+        return False
+
+
+def format_alert(channel: str, rule: Rule, text: str, link: str) -> str:
+    """Format the plain-text alert sent to the owner."""
+    snippet = text.strip()
+    if len(snippet) > SNIPPET_CHARS:
+        snippet = snippet[:SNIPPET_CHARS] + "…"
+    return f"🔔 {rule.raw} — {channel}\n\n{snippet}\n\n{link}"
