@@ -1,6 +1,7 @@
 """Entry point: read channel posts as the user and alert through the bot."""
 
 import asyncio
+import io
 import logging
 import os
 import sys
@@ -24,12 +25,31 @@ HELP = (
     "/list — mostra a lista"
 )
 EXIT_FATAL = 2  # systemd does not restart on this code
+CAPTION_LIMIT = 1024  # Telegram media caption limit
 
 
 def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
     user = TelegramClient(str(config.data_dir / "user"), config.api_id, config.api_hash)
     bot = TelegramClient(str(config.data_dir / "bot"), config.api_id, config.api_hash)
     return user, bot
+
+
+async def _photo(
+    user: TelegramClient, event: events.NewMessage.Event, caption: str
+) -> io.BytesIO | None:
+    """Download the post's photo as the user, or None when it has none or the download fails."""
+    if not event.photo or len(caption) > CAPTION_LIMIT:
+        return None
+    try:
+        data = await user.download_media(event.message, file=bytes)
+    except Exception:
+        log.warning("não consegui baixar a foto; aviso vai só em texto", exc_info=True)
+        return None
+    if not data:
+        return None
+    photo = io.BytesIO(data)
+    photo.name = "promo.jpg"
+    return photo
 
 
 async def _login(config: Config) -> None:
@@ -70,10 +90,13 @@ async def _run(config: Config) -> int:
             link = message_link(getattr(chat, "username", None), event.chat_id, event.id)
             title = getattr(chat, "title", "") or str(event.chat_id)
             log.info("match %r em %s: %s", rule.raw, title, link)
+            alert = format_alert(title, rule, text, link)
             try:
-                await bot.send_message(
-                    config.owner_id, format_alert(title, rule, text, link), link_preview=False
-                )
+                photo = await _photo(user, event, alert)
+                if photo:
+                    await bot.send_file(config.owner_id, photo, caption=alert)
+                else:
+                    await bot.send_message(config.owner_id, alert, link_preview=False)
             except Exception:
                 dedup.forget(text)
                 raise

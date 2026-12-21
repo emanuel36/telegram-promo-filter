@@ -1,8 +1,9 @@
 # Filtro de promoções do Telegram
 
 Lê os posts novos de todos os canais em que a sua conta está e te avisa, por um bot seu, quando
-um post contém uma das suas palavras-chave. O aviso traz o canal, a palavra que bateu, um trecho
-do post e o link para abri-lo.
+um post contém uma das suas palavras-chave. O aviso traz a foto do post (quando houver), o canal,
+a palavra que bateu, um trecho do post e o link para abri-lo. Vídeos e arquivos não são
+enviados; o link leva até eles.
 
 Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privadas ficam de fora.
 
