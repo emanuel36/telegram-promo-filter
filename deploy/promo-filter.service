@@ -1,0 +1,14 @@
+[Unit]
+Description=Filtro de promoções do Telegram
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+WorkingDirectory=@PROJECT_DIR@
+ExecStart=@UV@ run --frozen promo-filter
+Restart=always
+RestartSec=10
+RestartPreventExitStatus=2
+
+[Install]
+WantedBy=default.target

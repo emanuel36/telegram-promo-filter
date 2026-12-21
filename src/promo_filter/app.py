@@ -1,0 +1,102 @@
+"""Entry point: read channel posts as the user and alert through the bot."""
+
+import asyncio
+import logging
+import os
+import sys
+
+from dotenv import load_dotenv
+from telethon import TelegramClient, events
+
+from promo_filter.alerts import Deduper, format_alert, message_link
+from promo_filter.commands import handle_command
+from promo_filter.config import PROJECT_DIR, Config
+from promo_filter.keywords import KeywordStore
+from promo_filter.matching import find_match
+
+log = logging.getLogger("promo_filter")
+
+HELP = (
+    "Comandos:\n"
+    "/add <termo> [-exclusão] — adiciona (ex.: /add iphone -capinha)\n"
+    "/del <termo> — remove\n"
+    "/list — mostra a lista"
+)
+EXIT_NO_SESSION = 2
+
+
+def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
+    user = TelegramClient(str(config.data_dir / "user"), config.api_id, config.api_hash)
+    bot = TelegramClient(str(config.data_dir / "bot"), config.api_id, config.api_hash)
+    return user, bot
+
+
+async def _login(config: Config) -> None:
+    user, _ = _clients(config)
+    await user.start()
+    me = await user.get_me()
+    print(f"Sessão salva para {me.first_name} (id {me.id}).")
+    await user.disconnect()
+
+
+async def _run(config: Config) -> int:
+    user, bot = _clients(config)
+    store = KeywordStore(config.data_dir / "keywords.txt")
+    dedup = Deduper()
+
+    await user.connect()
+    if not await user.is_user_authorized():
+        log.error("sem sessão da conta: rode 'uv run promo-filter --login' uma vez")
+        return EXIT_NO_SESSION
+    await bot.start(bot_token=config.bot_token)
+
+    @user.on(events.NewMessage(func=lambda e: e.is_channel and not e.is_group))
+    async def on_post(event: events.NewMessage.Event) -> None:
+        try:
+            text = event.raw_text or ""
+            rule = find_match(store.rules(), text)
+            if rule is None or dedup.is_duplicate(text):
+                return
+            chat = await event.get_chat()
+            link = message_link(getattr(chat, "username", None), event.chat_id, event.id)
+            title = getattr(chat, "title", "") or str(event.chat_id)
+            log.info("match %r em %s: %s", rule.raw, title, link)
+            await bot.send_message(
+                config.owner_id, format_alert(title, rule, text, link), link_preview=False
+            )
+        except Exception:
+            log.exception("falha ao processar post")
+
+    @bot.on(events.NewMessage(from_users=config.owner_id, pattern=r"^/"))
+    async def on_command(event: events.NewMessage.Event) -> None:
+        try:
+            await event.reply(handle_command(store, event.raw_text) or HELP)
+        except Exception:
+            log.exception("falha ao processar comando")
+
+    log.info("filtrando canais; %d palavras-chave", len(store.rules()))
+    await asyncio.wait(
+        [
+            asyncio.ensure_future(user.run_until_disconnected()),
+            asyncio.ensure_future(bot.run_until_disconnected()),
+        ],
+        return_when=asyncio.FIRST_COMPLETED,
+    )
+    log.error("conexão encerrada; saindo para o systemd reiniciar")
+    return 1
+
+
+def main() -> None:
+    """Run the filter, or log in once with ``--login``."""
+    logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
+    logging.getLogger("telethon").setLevel(logging.WARNING)
+    load_dotenv(PROJECT_DIR / ".env")
+    try:
+        config = Config.from_env(os.environ)
+    except ValueError as err:
+        sys.exit(f"erro de configuração: {err}")
+    config.data_dir.mkdir(parents=True, exist_ok=True)
+    if "--login" in sys.argv[1:]:
+        asyncio.run(_login(config))
+        return
+    sys.exit(asyncio.run(_run(config)))
