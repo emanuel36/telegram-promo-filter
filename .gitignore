@@ -1,0 +1,7 @@
+.env
+*.session*
+keywords.txt
+.venv/
+__pycache__/
+.superpowers/
+.pytest_cache/
