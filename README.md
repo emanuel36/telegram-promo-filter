@@ -53,8 +53,16 @@ comentários.
 
 **Logs:** `journalctl --user -u promo-filter -f`.
 
+**Se o serviço parar sozinho** (sessão expirada, token ou `.env` inválido), ele não reinicia em
+loop; o motivo aparece nos logs. Corrija, rode `systemctl --user stop promo-filter`, refaça
+`uv run promo-filter --login` se for a sessão e depois `systemctl --user restart promo-filter`.
+
 ## Migrar para uma VPS
 
-Copie a pasta inteira (com `.env` e os arquivos `.session`) para a VPS, instale o `uv` e rode
-`bash install.sh`. Depois pare o serviço no computador antigo com
-`systemctl --user disable --now promo-filter`, para não receber avisos em dobro.
+A mesma sessão nunca pode rodar em duas máquinas ao mesmo tempo: o Telegram invalida o login e
+as duas param. Siga esta ordem:
+
+1. **No computador:** `systemctl --user disable --now promo-filter`.
+2. **Copie** a pasta inteira (com `.env` e os arquivos `.session`) para a VPS.
+3. **Na VPS:** instale o `uv` e rode `bash install.sh`. Se o `loginctl enable-linger` falhar
+   por permissão, rode `sudo loginctl enable-linger $USER`.

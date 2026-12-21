@@ -36,3 +36,12 @@ def test_rules_reload_after_external_edit(tmp_path):
     st = path.stat()
     os.utime(path, ns=(st.st_atime_ns, st.st_mtime_ns + 1_000_000_000))
     assert [r.term for r in store.rules()] == ["monitor"]
+
+
+def test_deleted_file_is_recreated(tmp_path):
+    path = tmp_path / "keywords.txt"
+    store = KeywordStore(path)
+    path.unlink()
+    assert store.rules() == []
+    assert store.entries() == []
+    assert path.exists()

@@ -7,6 +7,7 @@ import sys
 
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
+from telethon.errors import AccessTokenInvalidError
 
 from promo_filter.alerts import Deduper, format_alert, message_link
 from promo_filter.commands import handle_command
@@ -22,7 +23,7 @@ HELP = (
     "/del <termo> — remove\n"
     "/list — mostra a lista"
 )
-EXIT_NO_SESSION = 2
+EXIT_FATAL = 2  # systemd does not restart on this code
 
 
 def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
@@ -47,23 +48,35 @@ async def _run(config: Config) -> int:
     await user.connect()
     if not await user.is_user_authorized():
         log.error("sem sessão da conta: rode 'uv run promo-filter --login' uma vez")
-        return EXIT_NO_SESSION
-    await bot.start(bot_token=config.bot_token)
+        await user.disconnect()
+        return EXIT_FATAL
+    try:
+        await bot.start(bot_token=config.bot_token)
+    except AccessTokenInvalidError:
+        log.error("TG_BOT_TOKEN inválido; confira o token no @BotFather")
+        await user.disconnect()
+        return EXIT_FATAL
 
     @user.on(events.NewMessage(func=lambda e: e.is_channel and not e.is_group))
     async def on_post(event: events.NewMessage.Event) -> None:
         try:
             text = event.raw_text or ""
             rule = find_match(store.rules(), text)
-            if rule is None or dedup.is_duplicate(text):
+            if rule is None:
                 return
             chat = await event.get_chat()
+            if not getattr(chat, "broadcast", False) or dedup.is_duplicate(text):
+                return
             link = message_link(getattr(chat, "username", None), event.chat_id, event.id)
             title = getattr(chat, "title", "") or str(event.chat_id)
             log.info("match %r em %s: %s", rule.raw, title, link)
-            await bot.send_message(
-                config.owner_id, format_alert(title, rule, text, link), link_preview=False
-            )
+            try:
+                await bot.send_message(
+                    config.owner_id, format_alert(title, rule, text, link), link_preview=False
+                )
+            except Exception:
+                dedup.forget(text)
+                raise
         except Exception:
             log.exception("falha ao processar post")
 
@@ -88,13 +101,15 @@ async def _run(config: Config) -> int:
 
 def main() -> None:
     """Run the filter, or log in once with ``--login``."""
+    os.umask(0o077)  # sessions and keywords.txt readable only by the owner
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     logging.getLogger("telethon").setLevel(logging.WARNING)
     load_dotenv(PROJECT_DIR / ".env")
     try:
         config = Config.from_env(os.environ)
     except ValueError as err:
-        sys.exit(f"erro de configuração: {err}")
+        print(f"erro de configuração: {err}", file=sys.stderr)
+        sys.exit(EXIT_FATAL)
     config.data_dir.mkdir(parents=True, exist_ok=True)
     if "--login" in sys.argv[1:]:
         asyncio.run(_login(config))

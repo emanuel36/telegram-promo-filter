@@ -14,3 +14,9 @@ def test_commands(tmp_path):
     assert handle_command(store, "/add") == "uso: /add <termo> [-exclusão]"
     assert handle_command(store, "oi") is None
     assert handle_command(store, "/start") is None
+
+
+def test_multiline_add_is_rejected(tmp_path):
+    store = KeywordStore(tmp_path / "keywords.txt")
+    assert handle_command(store, "/add ssd\nmonitor") == "um termo por /add"
+    assert store.entries() == []

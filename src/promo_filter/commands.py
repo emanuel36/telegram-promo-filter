@@ -22,6 +22,8 @@ def handle_command(store: KeywordStore, text: str) -> str | None:
     if command == "/add":
         if not arg:
             return "uso: /add <termo> [-exclusão]"
+        if "\n" in arg:
+            return "um termo por /add"
         return f"✅ adicionado: {arg}" if store.add(arg) else f"já existe ou é inválido: {arg}"
     if command == "/del":
         if not arg:

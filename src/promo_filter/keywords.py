@@ -22,6 +22,7 @@ class KeywordStore:
         self._rules: list[Rule] = []
 
     def _lines(self) -> list[str]:
+        self._path.touch(exist_ok=True)
         return self._path.read_text(encoding="utf-8").splitlines()
 
     def _write(self, lines: list[str]) -> None:
@@ -32,6 +33,7 @@ class KeywordStore:
 
     def rules(self) -> list[Rule]:
         """Return the parsed rules, reading the file again when it changed."""
+        self._path.touch(exist_ok=True)
         mtime_ns = self._path.stat().st_mtime_ns
         if mtime_ns != self._mtime_ns:
             self._rules = parse_rules(self._lines())

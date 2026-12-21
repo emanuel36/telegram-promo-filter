@@ -52,6 +52,10 @@ class Deduper:
         self._seen[key] = now
         return False
 
+    def forget(self, text: str) -> None:
+        """Drop ``text`` so a later repost alerts again (used when sending the alert failed)."""
+        self._seen.pop(normalize(text), None)
+
 
 def format_alert(channel: str, rule: Rule, text: str, link: str) -> str:
     """Format the plain-text alert sent to the owner."""

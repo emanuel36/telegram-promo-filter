@@ -34,3 +34,10 @@ def test_format_alert_truncates_snippet():
 def test_format_alert_keeps_short_text():
     alert = format_alert("C", parse_rule("ssd"), "SSD barato", "L")
     assert alert == "🔔 ssd — C\n\nSSD barato\n\nL"
+
+
+def test_deduper_forget_allows_retry():
+    dedup = Deduper(window_s=600, clock=lambda: 0.0)
+    assert dedup.is_duplicate("SSD") is False
+    dedup.forget("ssd")
+    assert dedup.is_duplicate("SSD") is False
