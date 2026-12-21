@@ -5,6 +5,7 @@ import io
 import logging
 import os
 import sys
+import time
 from datetime import UTC, datetime
 
 from dotenv import load_dotenv
@@ -22,6 +23,7 @@ from promo_filter.commands import handle_command
 from promo_filter.config import PROJECT_DIR, Config
 from promo_filter.keywords import KeywordStore
 from promo_filter.matching import find_match
+from promo_filter.status import Stats, format_status, read_battery
 
 log = logging.getLogger("promo_filter")
 
@@ -29,10 +31,12 @@ HELP = (
     "Comandos:\n"
     "/add <termo> [-exclusão] — adiciona (ex.: /add iphone -capinha)\n"
     "/del <termo> — remove\n"
-    "/list — mostra a lista"
+    "/list — mostra a lista\n"
+    "/status — saúde do filtro"
 )
 EXIT_FATAL = 2  # systemd does not restart on this code
 RETRY_DELAY_S = 5
+WATCH_INTERVAL_S = 10
 
 
 def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
@@ -62,6 +66,22 @@ async def _photo(user: TelegramClient, event: events.NewMessage.Event) -> io.Byt
     return photo
 
 
+async def _watch_connection(user: TelegramClient, stats: Stats) -> None:
+    """Count connection drops for /status by polling the client state."""
+    was_connected = True
+    while True:
+        await asyncio.sleep(WATCH_INTERVAL_S)
+        connected = user.is_connected()
+        if was_connected and not connected:
+            stats.disconnects += 1
+            log.warning("conexão caiu; tentando reconectar")
+        was_connected = connected
+
+
+def _is_status(text: str) -> bool:
+    return text.strip().split(maxsplit=1)[0].split("@", 1)[0].lower() == "/status"
+
+
 async def _login(config: Config) -> None:
     user, _ = _clients(config)
     await user.start()
@@ -74,6 +94,7 @@ async def _run(config: Config) -> int:
     user, bot = _clients(config)
     store = KeywordStore(config.data_dir / "keywords.txt")
     dedup = Deduper()
+    stats = Stats(started_at=time.monotonic())
 
     await user.connect()
     if not await user.is_user_authorized():
@@ -89,6 +110,7 @@ async def _run(config: Config) -> int:
 
     @user.on(events.NewMessage(func=lambda e: e.is_channel and not e.is_group))
     async def on_post(event: events.NewMessage.Event) -> None:
+        stats.last_post_at = time.monotonic()
         try:
             text = event.raw_text or ""
             rule = find_match(store.rules(), text)
@@ -108,7 +130,9 @@ async def _run(config: Config) -> int:
                 else:
                     alert = format_alert(title, rule, text, link)
                     await bot.send_message(config.owner_id, alert, link_preview=False)
+                stats.alerts_sent += 1
             except Exception:
+                stats.send_failures += 1
                 dedup.forget(text)
                 raise
         except Exception:
@@ -117,11 +141,17 @@ async def _run(config: Config) -> int:
     @bot.on(events.NewMessage(from_users=config.owner_id, pattern=r"^/"))
     async def on_command(event: events.NewMessage.Event) -> None:
         try:
-            await event.reply(handle_command(store, event.raw_text) or HELP)
+            if _is_status(event.raw_text):
+                battery = await read_battery()
+                reply = format_status(stats, time.monotonic(), user.is_connected(), battery)
+                await event.reply(reply, parse_mode="html")
+            else:
+                await event.reply(handle_command(store, event.raw_text) or HELP)
         except Exception:
             log.exception("falha ao processar comando")
 
     log.info("filtrando canais; %d palavras-chave", len(store.rules()))
+    watcher = asyncio.create_task(_watch_connection(user, stats))
     await asyncio.wait(
         [
             asyncio.ensure_future(user.run_until_disconnected()),
@@ -129,6 +159,7 @@ async def _run(config: Config) -> int:
         ],
         return_when=asyncio.FIRST_COMPLETED,
     )
+    watcher.cancel()
     log.error("conexão encerrada; saindo para o systemd reiniciar")
     return 1
 

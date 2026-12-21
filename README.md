@@ -41,6 +41,7 @@ Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privada
 | `/add iphone -capinha` | Adiciona com exclusão |
 | `/del air fryer` | Remove |
 | `/list` | Mostra a lista |
+| `/status` | Saúde do filtro: tempo no ar, último post, avisos, falhas, quedas, bateria |
 
 **Arquivo `keywords.txt`:** pode ser editado à mão; o filtro relê sozinho. Linhas com `#` são
 comentários.
@@ -62,8 +63,9 @@ loop; o motivo aparece nos logs. Corrija, rode `systemctl --user stop promo-filt
 
 ## Rodar num tablet ou celular Android
 
-Funciona pelo Termux, que é um terminal Linux para Android. Termux e Termux:Boot devem vir da
-mesma fonte: GitHub ou F-Droid. A versão da Play Store não serve.
+Funciona pelo Termux, que é um terminal Linux para Android. Termux, Termux:Boot e Termux:API (este
+só para a bateria no `/status`) devem vir da mesma fonte: GitHub ou F-Droid. A versão da Play
+Store não serve.
 
 1. **Pare a outra máquina** (`systemctl --user disable --now promo-filter`). A mesma sessão
    nunca roda em dois lugares.

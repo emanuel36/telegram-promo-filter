@@ -11,7 +11,7 @@ cd "$project_dir"
 
 apt_opts=(-y -o Dpkg::Options::=--force-confnew)  # never stop on config prompts
 pkg update "${apt_opts[@]}"
-pkg install "${apt_opts[@]}" python termux-services
+pkg install "${apt_opts[@]}" python termux-services termux-api
 python -m venv .venv
 .venv/bin/pip install --disable-pip-version-check -q -r requirements.txt
 chmod 600 .env
