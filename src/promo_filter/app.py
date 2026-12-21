@@ -11,7 +11,13 @@ from dotenv import load_dotenv
 from telethon import TelegramClient, events
 from telethon.errors import AccessTokenInvalidError
 
-from promo_filter.alerts import Deduper, format_alert, is_recent, message_link
+from promo_filter.alerts import (
+    CAPTION_LIMIT,
+    Deduper,
+    format_alert,
+    is_recent,
+    message_link,
+)
 from promo_filter.commands import handle_command
 from promo_filter.config import PROJECT_DIR, Config
 from promo_filter.keywords import KeywordStore
@@ -26,7 +32,6 @@ HELP = (
     "/list — mostra a lista"
 )
 EXIT_FATAL = 2  # systemd does not restart on this code
-CAPTION_LIMIT = 1024  # Telegram media caption limit
 RETRY_DELAY_S = 5
 
 
@@ -41,11 +46,9 @@ def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
     return user, bot
 
 
-async def _photo(
-    user: TelegramClient, event: events.NewMessage.Event, caption: str
-) -> io.BytesIO | None:
+async def _photo(user: TelegramClient, event: events.NewMessage.Event) -> io.BytesIO | None:
     """Download the post's photo as the user, or None when it has none or the download fails."""
-    if not event.photo or len(caption) > CAPTION_LIMIT:
+    if not event.photo:
         return None
     try:
         data = await user.download_media(event.message, file=bytes)
@@ -97,12 +100,13 @@ async def _run(config: Config) -> int:
             link = message_link(getattr(chat, "username", None), event.chat_id, event.id)
             title = getattr(chat, "title", "") or str(event.chat_id)
             log.info("match %r em %s: %s", rule.raw, title, link)
-            alert = format_alert(title, rule, text, link)
             try:
-                photo = await _photo(user, event, alert)
+                photo = await _photo(user, event)
                 if photo:
-                    await bot.send_file(config.owner_id, photo, caption=alert)
+                    caption = format_alert(title, rule, text, link, limit=CAPTION_LIMIT)
+                    await bot.send_file(config.owner_id, photo, caption=caption)
                 else:
+                    alert = format_alert(title, rule, text, link)
                     await bot.send_message(config.owner_id, alert, link_preview=False)
             except Exception:
                 dedup.forget(text)

@@ -23,19 +23,33 @@ def test_deduper_window():
     assert dedup.is_duplicate("SSD 1TB por R$ 299") is False
 
 
-def test_format_alert_truncates_snippet():
+def _utf16_len(text: str) -> int:
+    return len(text.encode("utf-16-le")) // 2
+
+
+def test_format_alert_fills_limit_and_keeps_link():
     rule = parse_rule("ssd -usado")
-    text = "x" * 500
-    alert = format_alert("Promos Tech", rule, text, "https://t.me/promos/45")
+    alert = format_alert("Promos Tech", rule, "x" * 2000, "https://t.me/promos/45", limit=1024)
     assert alert.startswith("🔔 ssd -usado — Promos Tech\n\n")
-    assert ("x" * 300 + "…") in alert
-    assert ("x" * 301) not in alert
-    assert alert.endswith("\n\nhttps://t.me/promos/45")
+    assert alert.endswith("…\n\nhttps://t.me/promos/45")
+    assert _utf16_len(alert) == 1024
 
 
-def test_format_alert_keeps_short_text():
-    alert = format_alert("C", parse_rule("ssd"), "SSD barato", "L")
-    assert alert == "🔔 ssd — C\n\nSSD barato\n\nL"
+def test_format_alert_counts_emoji_as_telegram_does():
+    alert = format_alert("C", parse_rule("ssd"), "🔥" * 600, "L", limit=1024)
+    assert _utf16_len(alert) <= 1024
+    assert alert.endswith("…\n\nL")
+
+
+def test_format_alert_keeps_text_that_fits():
+    text = "y" * 900
+    alert = format_alert("C", parse_rule("ssd"), text, "L", limit=1024)
+    assert alert == f"🔔 ssd — C\n\n{text}\n\nL"
+
+
+def test_format_alert_text_only_limit_is_4096():
+    alert = format_alert("C", parse_rule("ssd"), "z" * 5000, "L")
+    assert _utf16_len(alert) == 4096
 
 
 def test_deduper_forget_allows_retry():

@@ -6,7 +6,8 @@ from datetime import datetime, timedelta
 
 from promo_filter.matching import Rule, normalize
 
-SNIPPET_CHARS = 300
+MESSAGE_LIMIT = 4096  # Telegram text message limit
+CAPTION_LIMIT = 1024  # Telegram media caption limit
 MAX_POST_AGE = timedelta(hours=24)
 
 
@@ -59,12 +60,41 @@ class Deduper:
         self._seen.pop(normalize(text), None)
 
 
-def format_alert(channel: str, rule: Rule, text: str, link: str) -> str:
-    """Format the plain-text alert sent to the owner."""
-    snippet = text.strip()
-    if len(snippet) > SNIPPET_CHARS:
-        snippet = snippet[:SNIPPET_CHARS] + "…"
-    return f"🔔 {rule.raw} — {channel}\n\n{snippet}\n\n{link}"
+def _utf16_len(text: str) -> int:
+    """Length as Telegram counts it (UTF-16 code units; many emoji count as 2)."""
+    return len(text.encode("utf-16-le")) // 2
+
+
+def _truncate(text: str, budget: int) -> str:
+    """Cut ``text`` to ``budget`` UTF-16 units, ending with an ellipsis when it was cut."""
+    if _utf16_len(text) <= budget:
+        return text
+    out, used = [], 1  # the ellipsis takes one unit
+    for char in text:
+        size = _utf16_len(char)
+        if used + size > budget:
+            break
+        out.append(char)
+        used += size
+    return "".join(out) + "…"
+
+
+def format_alert(channel: str, rule: Rule, text: str, link: str, limit: int = MESSAGE_LIMIT) -> str:
+    """Format the plain-text alert, filling up to ``limit`` with the post text.
+
+    Args:
+        channel: Channel title.
+        rule: The rule that matched.
+        text: The post text.
+        link: Link to the post; always kept whole at the end.
+        limit: Telegram's limit for the target: MESSAGE_LIMIT, or CAPTION_LIMIT with a photo.
+
+    Returns:
+        The alert, at most ``limit`` UTF-16 units long.
+    """
+    head, tail = f"🔔 {rule.raw} — {channel}\n\n", f"\n\n{link}"
+    budget = max(limit - _utf16_len(head) - _utf16_len(tail), 1)
+    return head + _truncate(text.strip(), budget) + tail
 
 
 def is_recent(posted_at: datetime, now: datetime, max_age: timedelta = MAX_POST_AGE) -> bool:
