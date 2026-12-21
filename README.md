@@ -50,7 +50,8 @@ comentários.
 - **Começo de palavra:** `ssd` pega "SSDs", mas não "nossd".
 - **Exclusões:** `iphone -capinha` ignora o post quando "capinha" também aparece.
 - **Repetições:** o mesmo post em vários canais gera um aviso só a cada 10 minutos.
-- **Só o que chega:** posts publicados com o filtro desligado não são verificados.
+- **Recuperação:** se a rede cair ou o aparelho reiniciar, ao voltar o filtro verifica os posts
+  que chegaram nesse intervalo, até 24 horas para trás. Posts mais antigos são ignorados.
 
 **Logs:** `journalctl --user -u promo-filter -f`.
 

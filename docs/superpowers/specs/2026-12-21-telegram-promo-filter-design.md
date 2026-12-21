@@ -15,7 +15,8 @@ O aviso traz um link para a mensagem original.
 
 ## Não-objetivos
 - Interface web, histórico, preço-alvo ou extração de preço.
-- Varredura de mensagens antigas (o filtro só vê o que chega depois que está rodando).
+- Varredura de histórico. Exceção: ao reconectar ou religar, recupera os posts perdidos
+  nesse intervalo, limitados a 24 horas (decisão de 2026-12-21, após teste no tablet).
 
 ## Anti-objetivos
 - Postar, reagir ou marcar como lida em nome da conta do usuário.

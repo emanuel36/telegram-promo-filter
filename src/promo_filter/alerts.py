@@ -2,10 +2,12 @@
 
 import time
 from collections.abc import Callable
+from datetime import datetime, timedelta
 
 from promo_filter.matching import Rule, normalize
 
 SNIPPET_CHARS = 300
+MAX_POST_AGE = timedelta(hours=24)
 
 
 def message_link(username: str | None, channel_id: int, msg_id: int) -> str:
@@ -63,3 +65,8 @@ def format_alert(channel: str, rule: Rule, text: str, link: str) -> str:
     if len(snippet) > SNIPPET_CHARS:
         snippet = snippet[:SNIPPET_CHARS] + "…"
     return f"🔔 {rule.raw} — {channel}\n\n{snippet}\n\n{link}"
+
+
+def is_recent(posted_at: datetime, now: datetime, max_age: timedelta = MAX_POST_AGE) -> bool:
+    """Return True when a post is young enough to alert about (old ones come from catch-up)."""
+    return now - posted_at <= max_age

@@ -1,4 +1,6 @@
-from promo_filter.alerts import Deduper, format_alert, message_link
+from datetime import datetime, timedelta, timezone
+
+from promo_filter.alerts import Deduper, format_alert, is_recent, message_link
 from promo_filter.matching import parse_rule
 
 
@@ -41,3 +43,9 @@ def test_deduper_forget_allows_retry():
     assert dedup.is_duplicate("SSD") is False
     dedup.forget("ssd")
     assert dedup.is_duplicate("SSD") is False
+
+
+def test_is_recent_uses_24h_limit():
+    now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
+    assert is_recent(now - timedelta(hours=23, minutes=59), now) is True
+    assert is_recent(now - timedelta(hours=24, minutes=1), now) is False

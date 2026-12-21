@@ -5,12 +5,13 @@ import io
 import logging
 import os
 import sys
+from datetime import UTC, datetime
 
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
 from telethon.errors import AccessTokenInvalidError
 
-from promo_filter.alerts import Deduper, format_alert, message_link
+from promo_filter.alerts import Deduper, format_alert, is_recent, message_link
 from promo_filter.commands import handle_command
 from promo_filter.config import PROJECT_DIR, Config
 from promo_filter.keywords import KeywordStore
@@ -26,11 +27,17 @@ HELP = (
 )
 EXIT_FATAL = 2  # systemd does not restart on this code
 CAPTION_LIMIT = 1024  # Telegram media caption limit
+RETRY_DELAY_S = 5
 
 
 def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
-    user = TelegramClient(str(config.data_dir / "user"), config.api_id, config.api_hash)
-    bot = TelegramClient(str(config.data_dir / "bot"), config.api_id, config.api_hash)
+    # Keep retrying through network drops instead of exiting, and on start fetch the posts
+    # that arrived while offline (Telethon keeps the position in the session file).
+    options = {"connection_retries": None, "retry_delay": RETRY_DELAY_S}
+    user = TelegramClient(
+        str(config.data_dir / "user"), config.api_id, config.api_hash, catch_up=True, **options
+    )
+    bot = TelegramClient(str(config.data_dir / "bot"), config.api_id, config.api_hash, **options)
     return user, bot
 
 
@@ -82,7 +89,7 @@ async def _run(config: Config) -> int:
         try:
             text = event.raw_text or ""
             rule = find_match(store.rules(), text)
-            if rule is None:
+            if rule is None or not is_recent(event.date, datetime.now(UTC)):
                 return
             chat = await event.get_chat()
             if not getattr(chat, "broadcast", False) or dedup.is_duplicate(text):
