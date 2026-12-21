@@ -24,10 +24,14 @@ cd "$project_dir"
 export PYTHONPATH="$project_dir/src"
 exec .venv/bin/python -m promo_filter 2>&1
 EOF
-# Exit code 2 means a fatal config or session problem: stay down instead of looping.
+# $1 is the exit code, or -1 after sv stop/restart. Exit code 2 means a fatal config or session
+# problem: stay down instead of looping. Crashes wait 10 s before the restart.
 cat > "$service_dir/finish" <<'EOF'
 #!/data/data/com.termux/files/usr/bin/sh
-if [ "$1" = 2 ]; then exec sv down promo-filter; fi
+case "$1" in
+  -1) exit 0 ;;
+  2) exec sv down promo-filter ;;
+esac
 sleep 10
 EOF
 ln -sf "$PREFIX/share/termux-services/svlogger" "$service_dir/log/run"
