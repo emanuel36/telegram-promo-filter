@@ -9,8 +9,9 @@ boot_dir="$HOME/.termux/boot"
 cd "$project_dir"
 [[ -f .env ]] || { echo "Falta o .env nesta pasta." >&2; exit 1; }
 
-pkg update -y
-pkg install -y python termux-services
+apt_opts=(-y -o Dpkg::Options::=--force-confnew)  # never stop on config prompts
+pkg update "${apt_opts[@]}"
+pkg install "${apt_opts[@]}" python termux-services
 python -m venv .venv
 .venv/bin/pip install --disable-pip-version-check -q -r requirements.txt
 chmod 600 .env
