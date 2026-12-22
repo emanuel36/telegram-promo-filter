@@ -1,3 +1,5 @@
+import html
+import re
 from datetime import datetime, timedelta, timezone
 
 from promo_filter.alerts import Deduper, format_alert, is_recent, message_link
@@ -63,3 +65,28 @@ def test_is_recent_uses_24h_limit():
     now = datetime(2026, 12, 21, 12, 0, tzinfo=timezone.utc)
     assert is_recent(now - timedelta(hours=23, minutes=59), now) is True
     assert is_recent(now - timedelta(hours=24, minutes=1), now) is False
+
+
+def _plain(alert: str) -> str:
+    return html.unescape(re.sub(r"</?code>", "", alert))
+
+
+def test_format_alert_shows_coupons_first_and_marks_them():
+    text = "Use o cupom MELI20 e CORRE15"
+    alert = format_alert("C", parse_rule("ssd"), text, "L", coupons=["MELI20", "CORRE15"])
+    assert alert == (
+        "🎟 <code>MELI20</code>  <code>CORRE15</code>\n\n🔔 ssd — C\n\n"
+        "Use o cupom <code>MELI20</code> e <code>CORRE15</code>\n\nL"
+    )
+
+
+def test_format_alert_escapes_html():
+    alert = format_alert("A&B", parse_rule("ssd"), "SSD <1TB> & frete", "L")
+    assert alert == "🔔 ssd — A&amp;B\n\nSSD &lt;1TB&gt; &amp; frete\n\nL"
+
+
+def test_format_alert_limit_counts_visible_text_only():
+    coupons = ["MELI20"]
+    alert = format_alert("C", parse_rule("ssd"), "MELI20 " * 400, "L", limit=1024, coupons=coupons)
+    assert _utf16_len(_plain(alert)) <= 1024
+    assert alert.endswith("…\n\nL")

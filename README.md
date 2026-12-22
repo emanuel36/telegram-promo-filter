@@ -3,7 +3,8 @@
 Lê os posts novos de todos os canais em que a sua conta está e te avisa, por um bot seu, quando
 um post contém uma das suas palavras-chave. O aviso traz a foto do post (quando houver), o canal,
 a palavra que bateu, o texto do post e o link para abri-lo. O texto vai inteiro até cerca de 1000
-caracteres com foto e 4000 sem; acima disso é cortado com "…". Vídeos e arquivos não são
+caracteres com foto e 4000 sem; acima disso é cortado com "…". Cupons de desconto aparecem
+na primeira linha e em monoespaçado: um toque copia. Vídeos e arquivos não são
 enviados; o link leva até eles.
 
 Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privadas ficam de fora.

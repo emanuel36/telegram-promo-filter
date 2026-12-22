@@ -1,0 +1,42 @@
+"""Find discount codes in a post, so the alert can show them ready to copy."""
+
+import re
+from collections.abc import Iterable
+
+_KEYWORD = re.compile(r"(?i)\b(?:cupo[mn]s?|c[oó]digos?)\b")
+_TOKEN_SPLIT = re.compile(r"[\s:;,.!?()\[\]{}\"'“”–—]+")
+_CODE = re.compile(r"[A-Z0-9][A-Z0-9_-]{3,24}")
+_SPAN_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{3,29}")
+_WORDS_AFTER_KEYWORD = 4
+
+
+def _after_keywords(text: str) -> Iterable[str]:
+    """Yield the first code-looking token after each coupon keyword.
+
+    The token right after the keyword counts as is; a token a few words later counts only when
+    it has a digit, which keeps capitalised words such as store names out.
+    """
+    for match in _KEYWORD.finditer(text):
+        rest = text[match.end() : match.end() + 80]
+        tokens = [t for t in _TOKEN_SPLIT.split(rest) if t][:_WORDS_AFTER_KEYWORD]
+        for i, token in enumerate(tokens):
+            if _CODE.fullmatch(token) and (i == 0 or any(c.isdigit() for c in token)):
+                yield token
+                break
+
+
+def find_coupons(text: str, monospace_spans: Iterable[str] = ()) -> list[str]:
+    """Return the post's coupon codes, without repeats, in reading order.
+
+    Args:
+        text: The post text.
+        monospace_spans: Texts the channel formatted as code, which channels use for coupons;
+            these come first.
+
+    Returns:
+        The codes found, at most once each.
+    """
+    spans = (s.strip() for s in monospace_spans)
+    found = [s for s in spans if _SPAN_CODE.fullmatch(s)]
+    found += _after_keywords(text)
+    return list(dict.fromkeys(found))

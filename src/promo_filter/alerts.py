@@ -1,8 +1,10 @@
 """Alert text, message links and suppression of reposts."""
 
+import re
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Sequence
 from datetime import datetime, timedelta
+from html import escape
 
 from promo_filter.matching import Rule, normalize
 
@@ -79,8 +81,23 @@ def _truncate(text: str, budget: int) -> str:
     return "".join(out) + "…"
 
 
-def format_alert(channel: str, rule: Rule, text: str, link: str, limit: int = MESSAGE_LIMIT) -> str:
-    """Format the plain-text alert, filling up to ``limit`` with the post text.
+def _mark_coupons(escaped: str, coupons: Sequence[str]) -> str:
+    """Wrap each coupon occurrence in <code>, so a tap in Telegram copies it."""
+    for code in coupons:
+        pattern = r"(?<![\w-])" + re.escape(escape(code)) + r"(?![\w-])"
+        escaped = re.sub(pattern, lambda m: f"<code>{m.group(0)}</code>", escaped)
+    return escaped
+
+
+def format_alert(
+    channel: str,
+    rule: Rule,
+    text: str,
+    link: str,
+    limit: int = MESSAGE_LIMIT,
+    coupons: Sequence[str] = (),
+) -> str:
+    """Format the alert as Telegram HTML, filling up to ``limit`` with the post text.
 
     Args:
         channel: Channel title.
@@ -88,13 +105,23 @@ def format_alert(channel: str, rule: Rule, text: str, link: str, limit: int = ME
         text: The post text.
         link: Link to the post; always kept whole at the end.
         limit: Telegram's limit for the target: MESSAGE_LIMIT, or CAPTION_LIMIT with a photo.
+        coupons: Codes to show on the first line and mark in the text, ready to copy.
 
     Returns:
-        The alert, at most ``limit`` UTF-16 units long.
+        The alert in HTML; its visible text is at most ``limit`` UTF-16 units long.
     """
-    head, tail = f"🔔 {rule.raw} — {channel}\n\n", f"\n\n{link}"
+    top = f"🎟 {'  '.join(coupons)}\n\n" if coupons else ""
+    head = f"{top}🔔 {rule.raw} — {channel}\n\n"
+    tail = f"\n\n{link}"
     budget = max(limit - _utf16_len(head) - _utf16_len(tail), 1)
-    return head + _truncate(text.strip(), budget) + tail
+    body = _truncate(text.strip(), budget)
+    top_html = "🎟 " + "  ".join(f"<code>{escape(c)}</code>" for c in coupons) + "\n\n"
+    return (
+        (top_html if coupons else "")
+        + f"🔔 {escape(rule.raw)} — {escape(channel)}\n\n"
+        + _mark_coupons(escape(body), coupons)
+        + escape(tail)
+    )
 
 
 def is_recent(posted_at: datetime, now: datetime, max_age: timedelta = MAX_POST_AGE) -> bool:

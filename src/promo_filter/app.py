@@ -11,6 +11,7 @@ from datetime import UTC, datetime
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
 from telethon.errors import AccessTokenInvalidError
+from telethon.tl.types import MessageEntityCode, MessageEntityPre
 
 from promo_filter.alerts import (
     CAPTION_LIMIT,
@@ -21,6 +22,7 @@ from promo_filter.alerts import (
 )
 from promo_filter.commands import handle_command
 from promo_filter.config import PROJECT_DIR, Config
+from promo_filter.coupons import find_coupons
 from promo_filter.keywords import KeywordStore
 from promo_filter.matching import find_match
 from promo_filter.status import Stats, format_status, read_battery
@@ -48,6 +50,12 @@ def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
     )
     bot = TelegramClient(str(config.data_dir / "bot"), config.api_id, config.api_hash, **options)
     return user, bot
+
+
+def _monospace_spans(event: events.NewMessage.Event) -> list[str]:
+    """Texts the channel formatted as code; channels often mark coupons this way."""
+    code_types = (MessageEntityCode, MessageEntityPre)
+    return [text for entity, text in event.message.get_entities_text(code_types)]
 
 
 async def _photo(user: TelegramClient, event: events.NewMessage.Event) -> io.BytesIO | None:
@@ -122,14 +130,19 @@ async def _run(config: Config) -> int:
             link = message_link(getattr(chat, "username", None), event.chat_id, event.id)
             title = getattr(chat, "title", "") or str(event.chat_id)
             log.info("match %r em %s: %s", rule.raw, title, link)
+            coupons = find_coupons(text, _monospace_spans(event))
             try:
                 photo = await _photo(user, event)
                 if photo:
-                    caption = format_alert(title, rule, text, link, limit=CAPTION_LIMIT)
-                    await bot.send_file(config.owner_id, photo, caption=caption)
+                    caption = format_alert(
+                        title, rule, text, link, limit=CAPTION_LIMIT, coupons=coupons
+                    )
+                    await bot.send_file(config.owner_id, photo, caption=caption, parse_mode="html")
                 else:
-                    alert = format_alert(title, rule, text, link)
-                    await bot.send_message(config.owner_id, alert, link_preview=False)
+                    alert = format_alert(title, rule, text, link, coupons=coupons)
+                    await bot.send_message(
+                        config.owner_id, alert, link_preview=False, parse_mode="html"
+                    )
                 stats.alerts_sent += 1
             except Exception:
                 stats.send_failures += 1
