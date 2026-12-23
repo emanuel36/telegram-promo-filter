@@ -22,6 +22,7 @@ from promo_filter.alerts import (
 )
 from promo_filter.commands import handle_command
 from promo_filter.config import PROJECT_DIR, Config
+from promo_filter.coupon_post import format_coupon_alert, is_coupon_post
 from promo_filter.coupons import find_coupons
 from promo_filter.keywords import KeywordStore
 from promo_filter.matching import find_match
@@ -132,14 +133,16 @@ async def _run(config: Config) -> int:
             log.info("match %r em %s: %s", rule.raw, title, link)
             coupons = find_coupons(text, _monospace_spans(event))
             try:
-                photo = await _photo(user, event)
+                only_coupons = is_coupon_post(text)
+                photo = None if only_coupons else await _photo(user, event)
                 if photo:
                     caption = format_alert(
                         title, rule, text, link, limit=CAPTION_LIMIT, coupons=coupons
                     )
                     await bot.send_file(config.owner_id, photo, caption=caption, parse_mode="html")
                 else:
-                    alert = format_alert(title, rule, text, link, coupons=coupons)
+                    alert = format_coupon_alert(text, coupons, link) if only_coupons else None
+                    alert = alert or format_alert(title, rule, text, link, coupons=coupons)
                     await bot.send_message(
                         config.owner_id, alert, link_preview=False, parse_mode="html"
                     )

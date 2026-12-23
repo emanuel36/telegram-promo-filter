@@ -62,18 +62,18 @@ class Deduper:
         self._seen.pop(normalize(text), None)
 
 
-def _utf16_len(text: str) -> int:
+def utf16_len(text: str) -> int:
     """Length as Telegram counts it (UTF-16 code units; many emoji count as 2)."""
     return len(text.encode("utf-16-le")) // 2
 
 
 def _truncate(text: str, budget: int) -> str:
     """Cut ``text`` to ``budget`` UTF-16 units, ending with an ellipsis when it was cut."""
-    if _utf16_len(text) <= budget:
+    if utf16_len(text) <= budget:
         return text
     out, used = [], 1  # the ellipsis takes one unit
     for char in text:
-        size = _utf16_len(char)
+        size = utf16_len(char)
         if used + size > budget:
             break
         out.append(char)
@@ -113,7 +113,7 @@ def format_alert(
     top = f"🎟 {'  '.join(coupons)}\n\n" if coupons else ""
     head = f"{top}🔔 {rule.raw} — {channel}\n\n"
     tail = f"\n\n{link}"
-    budget = max(limit - _utf16_len(head) - _utf16_len(tail), 1)
+    budget = max(limit - utf16_len(head) - utf16_len(tail), 1)
     body = _truncate(text.strip(), budget)
     top_html = "🎟 " + "  ".join(f"<code>{escape(c)}</code>" for c in coupons) + "\n\n"
     return (

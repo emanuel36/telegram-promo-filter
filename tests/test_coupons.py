@@ -24,3 +24,11 @@ def test_monospace_spans_that_are_not_codes_are_ignored():
 def test_lowercase_and_short_tokens_are_not_codes():
     assert find_coupons("cupom aplicado no carrinho") == []
     assert find_coupons("cupom OFF") == []
+
+
+def test_code_at_the_end_of_a_discount_line():
+    text = "🔥 Cupom Mercado Livre\n20% OFF em R$ 99, limite R$ 50: OBRAPRO\nTotal: R$ 2000"
+    assert find_coupons(text) == ["OBRAPRO"]
+    assert find_coupons("Loja oficial: SAMSUNG") == []
+    assert find_coupons("10% OFF acima de: 1000") == []
+    assert find_coupons("R$ 299 na loja oficial: SAMSUNG") == []

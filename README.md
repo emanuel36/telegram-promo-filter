@@ -7,6 +7,9 @@ caracteres com foto e 4000 sem; acima disso é cortado com "…". Cupons de desc
 na primeira linha e em monoespaçado: um toque copia. Vídeos e arquivos não são
 enviados; o link leva até eles.
 
+Posts só de cupom (com "Cupom" na primeira linha) chegam resumidos e sem foto: uma linha por
+código, com o desconto e a categoria, e links curtos para a lista, o resgate e o post.
+
 Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privadas ficam de fora.
 
 ## Organização

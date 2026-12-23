@@ -8,6 +8,7 @@ _TOKEN_SPLIT = re.compile(r"[\s:;,.!?()\[\]{}\"'“”–—]+")
 _CODE = re.compile(r"[A-Z0-9][A-Z0-9_-]{3,24}")
 _SPAN_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{3,29}")
 _WORDS_AFTER_KEYWORD = 4
+_DISCOUNT = re.compile(r"(?i)%|\boff\b|cashback")
 
 
 def _after_keywords(text: str) -> Iterable[str]:
@@ -25,8 +26,21 @@ def _after_keywords(text: str) -> Iterable[str]:
                 break
 
 
+def _ending_discount_lines(text: str) -> Iterable[str]:
+    """Yield codes that close a discount line, as in '20% OFF em R$ 99: CODE'."""
+    for line in text.splitlines():
+        discount, _, end = line.rpartition(":")
+        code = end.strip(" \t\u200b\ufe0f🎟🏷")
+        if (
+            _CODE.fullmatch(code)
+            and any(c.isalpha() for c in code)
+            and _DISCOUNT.search(discount)
+        ):
+            yield code
+
+
 def find_coupons(text: str, monospace_spans: Iterable[str] = ()) -> list[str]:
-    """Return the post's coupon codes, without repeats, in reading order.
+    """Return the post's coupon codes, without repeats, from the surest clue on.
 
     Args:
         text: The post text.
@@ -39,4 +53,5 @@ def find_coupons(text: str, monospace_spans: Iterable[str] = ()) -> list[str]:
     spans = (s.strip() for s in monospace_spans)
     found = [s for s in spans if _SPAN_CODE.fullmatch(s)]
     found += _after_keywords(text)
+    found += _ending_discount_lines(text)
     return list(dict.fromkeys(found))
