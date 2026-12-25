@@ -10,6 +10,10 @@ enviados; o link leva até eles.
 Posts só de cupom (com "Cupom" na primeira linha) chegam resumidos e sem foto: uma linha por
 código, com o desconto e a categoria, e links curtos para a lista, o resgate e o post.
 
+Uma mensagem fixada no topo da conversa mostra a última hora em que o filtro estava no ar, as
+mensagens lidas e filtradas nas últimas 24h e a bateria. Ela se atualiza sozinha a cada 5
+minutos, sem notificar; se a hora parar, o filtro parou.
+
 Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privadas ficam de fora.
 
 ## Organização
@@ -46,7 +50,7 @@ Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privada
 | `/del air fryer` | Remove |
 | `/list` | Mostra a lista |
 | `/cupons` | Cupons das últimas 24h, separados por loja, do mais recente para o mais antigo |
-| `/status` | Saúde do filtro: tempo no ar, último post, avisos, falhas, quedas, bateria |
+| `/status` | A linha da mensagem fixada, atualizada na hora |
 
 **Arquivo `keywords.txt`:** pode ser editado à mão; o filtro relê sozinho. Linhas com `#` são
 comentários.

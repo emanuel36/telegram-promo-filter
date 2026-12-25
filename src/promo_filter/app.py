@@ -5,12 +5,12 @@ import io
 import logging
 import os
 import sys
-import time
 from datetime import UTC, datetime
 
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
 from telethon.errors import AccessTokenInvalidError
+from telethon.tl.functions.updates import GetStateRequest
 from telethon.tl.types import Message, MessageEntityCode, MessageEntityPre
 
 from promo_filter.alerts import (
@@ -33,7 +33,8 @@ from promo_filter.coupon_post import format_coupon_alert, is_coupon_post
 from promo_filter.coupons import find_coupons
 from promo_filter.keywords import KeywordStore
 from promo_filter.matching import find_match
-from promo_filter.status import Stats, format_status, read_battery
+from promo_filter.pinned import PinnedMessage
+from promo_filter.status import DayCounts, format_status, read_battery
 
 log = logging.getLogger("promo_filter")
 
@@ -43,11 +44,14 @@ HELP = (
     "/del <termo> — remove\n"
     "/list — mostra a lista\n"
     "/cupons — cupons das últimas 24h, por loja\n"
-    "/status — saúde do filtro"
+    "/status — a mesma linha da mensagem fixada, atualizada agora"
 )
 EXIT_FATAL = 2  # systemd does not restart on this code
 RETRY_DELAY_S = 5
-WATCH_INTERVAL_S = 10
+ONLINE_TIMEOUT_S = 15
+CATCH_UP_S = 30
+PINNED_INTERVAL_S = 300
+LAST_DAY_TIMEOUT_S = 120
 
 
 def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
@@ -83,34 +87,74 @@ async def _photo(user: TelegramClient, event: events.NewMessage.Event) -> io.Byt
     return photo
 
 
-async def _watch_connection(user: TelegramClient, stats: Stats) -> None:
-    """Count connection drops for /status by polling the client state."""
-    was_connected = True
-    while True:
-        await asyncio.sleep(WATCH_INTERVAL_S)
-        connected = user.is_connected()
-        if was_connected and not connected:
-            stats.disconnects += 1
-            log.warning("conexão caiu; tentando reconectar")
-        was_connected = connected
+async def _is_online(user: TelegramClient) -> bool:
+    """Ask Telegram something: ``is_connected()`` stays True while Telethon is reconnecting."""
+    try:
+        await asyncio.wait_for(user(GetStateRequest()), ONLINE_TIMEOUT_S)
+    except Exception:
+        log.warning("sem conexão com os canais; o Telethon segue tentando")
+        return False
+    return True
 
 
-async def _fill_history(user: TelegramClient, history: CouponHistory) -> None:
-    """Read the channels' last 24 hours, so /cupons is complete right after a start."""
+async def _read_last_day(
+    user: TelegramClient, store: KeywordStore, history: CouponHistory, counts: DayCounts
+) -> None:
+    """Read the channels' last 24 hours, so /cupons and the counts are right after a start."""
+    # Listing dialogs makes Telethon treat untracked channels as up to date, which would drop
+    # the alerts of posts it is still catching up on; let that finish first.
+    await asyncio.sleep(CATCH_UP_S)
     since = datetime.now(UTC) - WINDOW
     try:
-        async for dialog in user.iter_dialogs():
-            if not getattr(dialog.entity, "broadcast", False) or dialog.date < since:
-                continue
-            found = []
+        dialogs = {
+            dialog.id: dialog
+            for archived in (False, True)
+            async for dialog in user.iter_dialogs(archived=archived)
+            if getattr(dialog.entity, "broadcast", False)
+        }
+    except Exception:
+        log.exception("não consegui listar os canais")
+        return
+    for dialog in dialogs.values():
+        if dialog.date is None or dialog.date < since:
+            continue
+        found = []
+        try:
             async for message in user.iter_messages(dialog.entity):
                 if message.date < since:
                     break
+                matched = find_match(store.rules(), message.raw_text or "") is not None
+                counts.add_post((message.chat_id, message.id), message.date, matched)
                 found += _coupons_in(message)
-            history.add(found, datetime.now(UTC))
-        log.info("cupons das últimas 24h: %d", len(history.recent(datetime.now(UTC))))
-    except Exception:
-        log.exception("não consegui ler os cupons das últimas 24h")
+            log.info("últimas 24h de %s: %d cupons", dialog.name, len(found))
+        except Exception:
+            log.exception("não consegui ler as últimas 24h de %s", dialog.name)
+        history.add(found, datetime.now(UTC))
+    now = datetime.now(UTC)
+    totals, coupons = counts.totals(now), len(history.recent(now))
+    log.info(
+        "últimas 24h: %d lidas, %d filtradas, %d cupons", totals.read, totals.matched, coupons
+    )
+
+
+async def _status_line(user: TelegramClient, counts: DayCounts) -> str:
+    battery = await read_battery()
+    online = await _is_online(user)
+    now = datetime.now().astimezone()
+    return format_status(now, counts.totals(now), online, battery)
+
+
+async def _keep_pinned(
+    pinned: PinnedMessage, user: TelegramClient, counts: DayCounts, last_day: asyncio.Task
+) -> None:
+    """Refresh the pinned status every few minutes, starting when the counts are ready."""
+    await asyncio.wait([last_day], timeout=LAST_DAY_TIMEOUT_S)
+    while True:
+        try:
+            await pinned.show(await _status_line(user, counts))
+        except Exception:
+            log.warning("não consegui atualizar a mensagem fixada", exc_info=True)
+        await asyncio.sleep(PINNED_INTERVAL_S)
 
 
 def _coupons_in(message: Message) -> list[SeenCoupon]:
@@ -139,7 +183,8 @@ async def _run(config: Config) -> int:
     store = KeywordStore(config.data_dir / "keywords.txt")
     history = CouponHistory(config.data_dir / "coupons.json")
     dedup = Deduper()
-    stats = Stats(started_at=time.monotonic())
+    counts = DayCounts()
+    pinned = PinnedMessage(bot, config.owner_id, config.data_dir / "pinned_id")
 
     await user.connect()
     if not await user.is_user_authorized():
@@ -155,7 +200,6 @@ async def _run(config: Config) -> int:
 
     @user.on(events.NewMessage(func=lambda e: e.is_channel and not e.is_group))
     async def on_post(event: events.NewMessage.Event) -> None:
-        stats.last_post_at = time.monotonic()
         try:
             text = event.raw_text or ""
             chat = await event.get_chat()
@@ -166,6 +210,7 @@ async def _run(config: Config) -> int:
             except Exception:  # the list must never cost an alert
                 log.exception("não consegui guardar os cupons do post")
             rule = find_match(store.rules(), text)
+            counts.add_post((event.chat_id, event.id), event.date, rule is not None)
             if rule is None or not is_recent(event.date, datetime.now(UTC)):
                 return
             if dedup.is_duplicate(text):
@@ -188,9 +233,8 @@ async def _run(config: Config) -> int:
                     await bot.send_message(
                         config.owner_id, alert, link_preview=False, parse_mode="html"
                     )
-                stats.alerts_sent += 1
             except Exception:
-                stats.send_failures += 1
+                counts.add_failure(datetime.now(UTC))
                 dedup.forget(text)
                 raise
         except Exception:
@@ -205,17 +249,18 @@ async def _run(config: Config) -> int:
                 reply = format_coupon_list(history.recent(now), now)
                 await event.reply(reply, parse_mode="html", link_preview=False)
             elif command == "/status":
-                battery = await read_battery()
-                reply = format_status(stats, time.monotonic(), user.is_connected(), battery)
-                await event.reply(reply, parse_mode="html")
+                await event.reply(await _status_line(user, counts))
             else:
                 await event.reply(handle_command(store, event.raw_text) or HELP)
         except Exception:
             log.exception("falha ao processar comando")
 
     log.info("filtrando canais; %d palavras-chave", len(store.rules()))
-    watcher = asyncio.create_task(_watch_connection(user, stats))
-    filler = asyncio.create_task(_fill_history(user, history))
+    last_day = asyncio.create_task(_read_last_day(user, store, history, counts))
+    background = [
+        last_day,
+        asyncio.create_task(_keep_pinned(pinned, user, counts, last_day)),
+    ]
     await asyncio.wait(
         [
             asyncio.ensure_future(user.run_until_disconnected()),
@@ -223,8 +268,8 @@ async def _run(config: Config) -> int:
         ],
         return_when=asyncio.FIRST_COMPLETED,
     )
-    watcher.cancel()
-    filler.cancel()
+    for task in background:
+        task.cancel()
     log.error("conexão encerrada; saindo para o systemd reiniciar")
     return 1
 

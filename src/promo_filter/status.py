@@ -1,33 +1,56 @@
-"""Health counters and the /status reply."""
+"""Counts of the last 24 hours, battery reading and the short status."""
 
 import asyncio
+import contextlib
 import json
+import os
 import shutil
-from dataclasses import dataclass
-from html import escape
+import signal
+from collections.abc import Hashable
+from dataclasses import dataclass, field
+from datetime import datetime, timedelta
 
-STALE_POST_S = 3600  # no post for this long suggests a stuck connection
+WINDOW = timedelta(hours=24)
 LOW_BATTERY = 20
-OK, WARN = "✅", "⚠️"
+QUIET = timedelta(hours=12)  # longer than a normal night without posts
+
+
+@dataclass(frozen=True)
+class Totals:
+    """Sums of the last 24 hours; ``last_post_at`` is None when no post arrived."""
+
+    read: int
+    matched: int
+    failed: int
+    last_post_at: datetime | None
 
 
 @dataclass
-class Stats:
-    """Counters since the process started; times are ``time.monotonic()`` values.
+class DayCounts:
+    """Posts read, posts matched and failed alerts of the last 24 hours.
 
-    Attributes:
-        started_at: When the filter started.
-        last_post_at: When the last channel post arrived, or None.
-        alerts_sent: Alerts delivered to the owner.
-        send_failures: Alerts that could not be delivered.
-        disconnects: Times the account connection dropped.
+    Posts are keyed, so reading the same post twice (live and when catching up) counts once.
     """
 
-    started_at: float
-    last_post_at: float | None = None
-    alerts_sent: int = 0
-    send_failures: int = 0
-    disconnects: int = 0
+    _posts: dict[Hashable, tuple[datetime, bool]] = field(default_factory=dict)
+    _failures: list[datetime] = field(default_factory=list)
+
+    def add_post(self, key: Hashable, posted_at: datetime, matched: bool) -> None:
+        """Count a post; ``key`` identifies it across reads."""
+        self._posts[key] = (posted_at, matched)
+
+    def add_failure(self, at: datetime) -> None:
+        """Count an alert that could not be delivered."""
+        self._failures.append(at)
+
+    def totals(self, now: datetime) -> Totals:
+        """Return the sums for the last 24 hours and forget what is older."""
+        since = now - WINDOW
+        self._posts = {k: post for k, post in self._posts.items() if post[0] >= since}
+        self._failures = [at for at in self._failures if at >= since]
+        matched = sum(hit for _, hit in self._posts.values())
+        last = max((at for at, _ in self._posts.values()), default=None)
+        return Totals(len(self._posts), matched, len(self._failures), last)
 
 
 @dataclass(frozen=True)
@@ -38,55 +61,39 @@ class Battery:
     charging: bool
 
 
-def format_duration(seconds: float) -> str:
-    """Format a duration compactly: 20s, 5min, 3h12, 2d4h."""
-    s = int(seconds)
-    if s < 60:
-        return f"{s}s"
-    if s < 3600:
-        return f"{s // 60}min"
-    if s < 86400:
-        return f"{s // 3600}h{s % 3600 // 60:02d}"
-    return f"{s // 86400}d{s % 86400 // 3600}h"
+def format_status(
+    local_time: datetime, totals: Totals, connected: bool, battery: Battery | None
+) -> str:
+    """Build the pinned status: '🟢 14:35 · 92% · 8 de 136 filtradas'.
 
-
-def _line(ok: bool, text: str) -> str:
-    return f"{OK} {escape(text)}" if ok else f"{WARN} <b>{escape(text)}</b>"
-
-
-def format_status(stats: Stats, now: float, connected: bool, battery: Battery | None) -> str:
-    """Build the /status reply: one line per item, problems marked and in bold (Telegram HTML).
+    The time is the point of it: when it stops advancing, the filter has stopped. Telegram's
+    pinned bar cuts the text at about 40 characters, so problems come first, one per line.
 
     Args:
-        stats: Counters since start.
-        now: Current ``time.monotonic()``.
-        connected: Whether the account connection is up right now.
-        battery: Battery reading, or None to leave the line out.
-
-    Returns:
-        The reply text, to send with HTML parse mode.
+        local_time: Current aware time in the owner's time zone.
+        totals: Result of ``DayCounts.totals``.
+        connected: Whether the account connection is up.
+        battery: Battery reading, or None to leave it out.
     """
-    lines = [_line(True, f"Rodando há {format_duration(now - stats.started_at)}")]
-    if stats.last_post_at is None:
-        lines.append(_line(True, "Nenhum post ainda"))
-    else:
-        age = now - stats.last_post_at
-        lines.append(_line(age <= STALE_POST_S, f"Último post há {format_duration(age)}"))
-    counts = f"{stats.alerts_sent} avisos · {stats.send_failures} falhas"
-    lines.append(_line(stats.send_failures == 0, counts))
+    counts = f"{totals.matched} de {totals.read} filtradas"
+    problems = []
     if not connected:
-        lines.append(_line(False, f"Sem conexão agora ({stats.disconnects} quedas)"))
-    elif stats.disconnects:
-        lines.append(_line(True, f"{stats.disconnects} quedas, reconectou"))
-    else:
-        lines.append(_line(True, "Sem quedas"))
+        problems.append("sem conexão com os canais")
     if battery is not None:
-        low = battery.percent < LOW_BATTERY
-        if battery.charging:
-            lines.append(_line(not low, f"Bateria {battery.percent}% ⚡"))
+        if not battery.charging:
+            problems.append(f"fora da tomada, {battery.percent}%")
+        elif battery.percent < LOW_BATTERY:
+            problems.append(f"bateria baixa, {battery.percent}%")
         else:
-            lines.append(_line(False, f"Bateria {battery.percent}%, fora da tomada"))
-    return "\n".join(lines)
+            counts = f"{battery.percent}% · {counts}"
+    silence = local_time - totals.last_post_at if totals.last_post_at else WINDOW
+    if silence > QUIET:
+        problems.append(f"sem mensagens há {silence // timedelta(hours=1)}h")
+    if totals.failed:
+        failed = totals.failed
+        problems.append("1 aviso não entregue" if failed == 1 else f"{failed} avisos não entregues")
+    mark = "🔴" if not connected else "🟡" if problems else "🟢"
+    return f"{mark} {local_time:%H:%M} · " + "\n".join([*problems, counts])
 
 
 def parse_battery(output: str) -> Battery | None:
@@ -107,12 +114,15 @@ async def read_battery(timeout_s: float = 5) -> Battery | None:
             "termux-battery-status",
             stdout=asyncio.subprocess.PIPE,
             stderr=asyncio.subprocess.DEVNULL,
+            start_new_session=True,  # so a timeout can also stop the helper it starts
         )
     except OSError:
         return None
     try:
         out, _ = await asyncio.wait_for(proc.communicate(), timeout_s)
     except TimeoutError:
-        proc.kill()
+        with contextlib.suppress(ProcessLookupError):
+            os.killpg(proc.pid, signal.SIGKILL)
+        await proc.wait()
         return None
     return parse_battery(out.decode(errors="replace"))
