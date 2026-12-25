@@ -45,6 +45,7 @@ Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privada
 | `/add iphone -capinha` | Adiciona com exclusão |
 | `/del air fryer` | Remove |
 | `/list` | Mostra a lista |
+| `/cupons` | Cupons das últimas 24h, separados por loja, do mais recente para o mais antigo |
 | `/status` | Saúde do filtro: tempo no ar, último post, avisos, falhas, quedas, bateria |
 
 **Arquivo `keywords.txt`:** pode ser editado à mão; o filtro relê sozinho. Linhas com `#` são

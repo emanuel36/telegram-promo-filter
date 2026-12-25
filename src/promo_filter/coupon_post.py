@@ -28,7 +28,9 @@ _PRODUCT_LEAD = re.compile(r"(?i)R\$\s*\d|\b(?:com|use|usando|no|o)\s*$")
 
 
 @dataclass
-class _Coupon:
+class Coupon:
+    """One code of a coupon post, with the link to its products or to the redeem page."""
+
     code: str
     discount: str
     category: str
@@ -38,7 +40,7 @@ class _Coupon:
 @dataclass
 class _Post:
     title: str
-    coupons: list[_Coupon] = field(default_factory=list)
+    coupons: list[Coupon] = field(default_factory=list)
     links: list[tuple[str, str]] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
 
@@ -79,7 +81,7 @@ def _is_bare_url(line: str) -> bool:
     return _URL.search(line) is not None and not _link_label(line)
 
 
-def _attach_list(coupons: list[_Coupon], url: str) -> bool:
+def _attach_list(coupons: list[Coupon], url: str) -> bool:
     """Give a product list to the last coupons that share a category and have none yet."""
     if not coupons or coupons[-1].url:
         return False
@@ -121,7 +123,7 @@ def _parse(text: str, codes: Sequence[str]) -> _Post:
                 continue  # the post repeats a coupon already listed
             if discount and not _DISCOUNT.search(own):  # "Cupom: CODE", discount on a line above
                 own, discount = discount, ""
-            post.coupons += [_Coupon(code, own, category) for code in found]
+            post.coupons += [Coupon(code, own, category) for code in found]
         elif _is_bare_url(next_line):
             label = line.strip(" :")
         elif _DISCOUNT.search(line):
@@ -146,14 +148,15 @@ def _parse(text: str, codes: Sequence[str]) -> _Post:
     return post
 
 
-def _anchor(url: str, text: str) -> str:
+def anchor(url: str, text: str) -> str:
+    """Build a Telegram HTML link."""
     return f'<a href="{escape(url)}">{escape(text)}</a>'
 
 
-def _coupon_line(coupon: _Coupon) -> str:
+def _coupon_line(coupon: Coupon) -> str:
     where = escape(coupon.category)
     if coupon.url:
-        where = _anchor(coupon.url, coupon.category or "Lista")
+        where = anchor(coupon.url, coupon.category or "Lista")
     discount = escape(coupon.discount.replace(" OFF", ""))
     return " · ".join(p for p in (f"<code>{escape(coupon.code)}</code>", discount, where) if p)
 
@@ -176,6 +179,24 @@ def _is_clear(post: _Post, text: str, codes: Sequence[str]) -> bool:
     )
 
 
+def read_coupon_post(text: str, codes: Sequence[str]) -> tuple[str, list[Coupon]]:
+    """Return the title and the coupons of a post for which ``is_coupon_post`` holds.
+
+    A coupon without its own product list gets the post's redeem or list link. When the layout is
+    unclear, the codes come without discount or link instead of possibly wrong ones.
+    """
+    post = _parse(text, codes)
+    if not _is_clear(post, text, codes):
+        return post.title, [Coupon(code, "", "") for code in codes]
+    useful = [
+        url for name, url in post.links if _REDEEM.fullmatch(name) or name.lower()[:5] == "lista"
+    ]
+    shared = useful[0] if useful else ""
+    for coupon in post.coupons:
+        coupon.url = coupon.url or shared
+    return post.title, post.coupons
+
+
 def format_coupon_alert(text: str, codes: Sequence[str], link: str) -> str | None:
     """Format a coupon post as a short Telegram HTML alert.
 
@@ -196,12 +217,12 @@ def format_coupon_alert(text: str, codes: Sequence[str], link: str) -> str | Non
     footer = []
     for name, url in post.links:
         if _CART.fullmatch(name):
-            footer.append(_anchor(url, "Carrinho"))
+            footer.append(anchor(url, "Carrinho"))
         elif _REDEEM.fullmatch(name):
-            footer.append(_anchor(url, "Resgatar"))
+            footer.append(anchor(url, "Resgatar"))
         else:
-            details.append(f"{escape(_shorten(name))}: {_anchor(url, 'abrir')}")
-    footer.append(_anchor(link, "Post"))
+            details.append(f"{escape(_shorten(name))}: {anchor(url, 'abrir')}")
+    footer.append(anchor(link, "Post"))
     blocks = [
         f"🎟 <b>{escape(title or 'Cupom')}</b>",
         "\n".join(_coupon_line(coupon) for coupon in post.coupons),

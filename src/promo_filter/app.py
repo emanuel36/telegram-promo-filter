@@ -11,7 +11,7 @@ from datetime import UTC, datetime
 from dotenv import load_dotenv
 from telethon import TelegramClient, events
 from telethon.errors import AccessTokenInvalidError
-from telethon.tl.types import MessageEntityCode, MessageEntityPre
+from telethon.tl.types import Message, MessageEntityCode, MessageEntityPre
 
 from promo_filter.alerts import (
     CAPTION_LIMIT,
@@ -22,6 +22,13 @@ from promo_filter.alerts import (
 )
 from promo_filter.commands import handle_command
 from promo_filter.config import PROJECT_DIR, Config
+from promo_filter.coupon_list import (
+    WINDOW,
+    CouponHistory,
+    SeenCoupon,
+    coupons_in_post,
+    format_coupon_list,
+)
 from promo_filter.coupon_post import format_coupon_alert, is_coupon_post
 from promo_filter.coupons import find_coupons
 from promo_filter.keywords import KeywordStore
@@ -35,6 +42,7 @@ HELP = (
     "/add <termo> [-exclusão] — adiciona (ex.: /add iphone -capinha)\n"
     "/del <termo> — remove\n"
     "/list — mostra a lista\n"
+    "/cupons — cupons das últimas 24h, por loja\n"
     "/status — saúde do filtro"
 )
 EXIT_FATAL = 2  # systemd does not restart on this code
@@ -53,10 +61,10 @@ def _clients(config: Config) -> tuple[TelegramClient, TelegramClient]:
     return user, bot
 
 
-def _monospace_spans(event: events.NewMessage.Event) -> list[str]:
+def _monospace_spans(message: Message) -> list[str]:
     """Texts the channel formatted as code; channels often mark coupons this way."""
     code_types = (MessageEntityCode, MessageEntityPre)
-    return [text for entity, text in event.message.get_entities_text(code_types)]
+    return [text for entity, text in message.get_entities_text(code_types)]
 
 
 async def _photo(user: TelegramClient, event: events.NewMessage.Event) -> io.BytesIO | None:
@@ -87,8 +95,35 @@ async def _watch_connection(user: TelegramClient, stats: Stats) -> None:
         was_connected = connected
 
 
-def _is_status(text: str) -> bool:
-    return text.strip().split(maxsplit=1)[0].split("@", 1)[0].lower() == "/status"
+async def _fill_history(user: TelegramClient, history: CouponHistory) -> None:
+    """Read the channels' last 24 hours, so /cupons is complete right after a start."""
+    since = datetime.now(UTC) - WINDOW
+    try:
+        async for dialog in user.iter_dialogs():
+            if not getattr(dialog.entity, "broadcast", False) or dialog.date < since:
+                continue
+            found = []
+            async for message in user.iter_messages(dialog.entity):
+                if message.date < since:
+                    break
+                found += _coupons_in(message)
+            history.add(found, datetime.now(UTC))
+        log.info("cupons das últimas 24h: %d", len(history.recent(datetime.now(UTC))))
+    except Exception:
+        log.exception("não consegui ler os cupons das últimas 24h")
+
+
+def _coupons_in(message: Message) -> list[SeenCoupon]:
+    text = message.raw_text or ""
+    if not is_coupon_post(text):
+        return []
+    codes = find_coupons(text, _monospace_spans(message))
+    return coupons_in_post(text, codes, message.date)
+
+
+def _command(text: str) -> str:
+    """Return the command name: '/cupons@my_bot x' -> '/cupons'."""
+    return text.strip().split(maxsplit=1)[0].split("@", 1)[0].lower()
 
 
 async def _login(config: Config) -> None:
@@ -102,6 +137,7 @@ async def _login(config: Config) -> None:
 async def _run(config: Config) -> int:
     user, bot = _clients(config)
     store = KeywordStore(config.data_dir / "keywords.txt")
+    history = CouponHistory(config.data_dir / "coupons.json")
     dedup = Deduper()
     stats = Stats(started_at=time.monotonic())
 
@@ -122,16 +158,22 @@ async def _run(config: Config) -> int:
         stats.last_post_at = time.monotonic()
         try:
             text = event.raw_text or ""
+            chat = await event.get_chat()
+            if not getattr(chat, "broadcast", False):
+                return
+            try:
+                history.add(_coupons_in(event.message), datetime.now(UTC))
+            except Exception:  # the list must never cost an alert
+                log.exception("não consegui guardar os cupons do post")
             rule = find_match(store.rules(), text)
             if rule is None or not is_recent(event.date, datetime.now(UTC)):
                 return
-            chat = await event.get_chat()
-            if not getattr(chat, "broadcast", False) or dedup.is_duplicate(text):
+            if dedup.is_duplicate(text):
                 return
             link = message_link(getattr(chat, "username", None), event.chat_id, event.id)
             title = getattr(chat, "title", "") or str(event.chat_id)
             log.info("match %r em %s: %s", rule.raw, title, link)
-            coupons = find_coupons(text, _monospace_spans(event))
+            coupons = find_coupons(text, _monospace_spans(event.message))
             try:
                 only_coupons = is_coupon_post(text)
                 photo = None if only_coupons else await _photo(user, event)
@@ -157,7 +199,12 @@ async def _run(config: Config) -> int:
     @bot.on(events.NewMessage(from_users=config.owner_id, pattern=r"^/"))
     async def on_command(event: events.NewMessage.Event) -> None:
         try:
-            if _is_status(event.raw_text):
+            command = _command(event.raw_text)
+            if command == "/cupons":
+                now = datetime.now(UTC)
+                reply = format_coupon_list(history.recent(now), now)
+                await event.reply(reply, parse_mode="html", link_preview=False)
+            elif command == "/status":
                 battery = await read_battery()
                 reply = format_status(stats, time.monotonic(), user.is_connected(), battery)
                 await event.reply(reply, parse_mode="html")
@@ -168,6 +215,7 @@ async def _run(config: Config) -> int:
 
     log.info("filtrando canais; %d palavras-chave", len(store.rules()))
     watcher = asyncio.create_task(_watch_connection(user, stats))
+    filler = asyncio.create_task(_fill_history(user, history))
     await asyncio.wait(
         [
             asyncio.ensure_future(user.run_until_disconnected()),
@@ -176,6 +224,7 @@ async def _run(config: Config) -> int:
         return_when=asyncio.FIRST_COMPLETED,
     )
     watcher.cancel()
+    filler.cancel()
     log.error("conexão encerrada; saindo para o systemd reiniciar")
     return 1
 
