@@ -2,8 +2,20 @@
 
 Lê os posts novos de todos os canais em que a sua conta está e te avisa, por um bot seu, quando
 um post contém uma das suas palavras-chave. O aviso traz a foto do post (quando houver), o canal,
-a palavra que bateu, um trecho do post e o link para abri-lo. Vídeos e arquivos não são
+a palavra que bateu, o texto do post e o link para abri-lo. O texto vai inteiro até cerca de 1000
+caracteres com foto e 4000 sem; acima disso é cortado com "…". Cupons de desconto aparecem
+na primeira linha e em monoespaçado: um toque copia. Vídeos e arquivos não são
 enviados; o link leva até eles.
+
+Posts só de cupom ("Cupom" na primeira linha, ou um título "Cupons" ou link "Pegar cupom" mais
+abaixo) chegam resumidos e sem foto: uma linha por código, com o desconto e a categoria, e links
+curtos para a lista, o resgate e o post. Convites para o grupo do próprio canal ficam de fora,
+e posts de cupom do KaBuM não são enviados nem listados.
+
+Uma mensagem fixada no topo da conversa mostra a última hora em que o filtro estava no ar e, se
+houver, os problemas: sem conexão com os canais, fora da tomada, bateria baixa, muito tempo sem
+mensagens ou avisos não entregues. Ela se atualiza sozinha a cada 5 minutos, sem notificar; se a
+hora parar, o filtro parou.
 
 Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privadas ficam de fora.
 
@@ -40,6 +52,8 @@ Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privada
 | `/add iphone -capinha` | Adiciona com exclusão |
 | `/del air fryer` | Remove |
 | `/list` | Mostra a lista |
+| `/cupons` | Cupons das últimas 24h, separados por loja, do mais recente para o mais antigo |
+| `/status` | A linha da mensagem fixada, atualizada na hora |
 
 **Arquivo `keywords.txt`:** pode ser editado à mão; o filtro relê sozinho. Linhas com `#` são
 comentários.
@@ -50,7 +64,8 @@ comentários.
 - **Começo de palavra:** `ssd` pega "SSDs", mas não "nossd".
 - **Exclusões:** `iphone -capinha` ignora o post quando "capinha" também aparece.
 - **Repetições:** o mesmo post em vários canais gera um aviso só a cada 10 minutos.
-- **Só o que chega:** posts publicados com o filtro desligado não são verificados.
+- **Recuperação:** se a rede cair ou o aparelho reiniciar, ao voltar o filtro verifica os posts
+  que chegaram nesse intervalo, até 24 horas para trás. Posts mais antigos são ignorados.
 
 **Logs:** `journalctl --user -u promo-filter -f`.
 
@@ -60,8 +75,9 @@ loop; o motivo aparece nos logs. Corrija, rode `systemctl --user stop promo-filt
 
 ## Rodar num tablet ou celular Android
 
-Funciona pelo Termux, que é um terminal Linux para Android. Termux e Termux:Boot devem vir da
-mesma fonte: GitHub ou F-Droid. A versão da Play Store não serve.
+Funciona pelo Termux, que é um terminal Linux para Android. Termux, Termux:Boot e Termux:API (este
+só para a bateria no `/status`) devem vir da mesma fonte: GitHub ou F-Droid. A versão da Play
+Store não serve.
 
 1. **Pare a outra máquina** (`systemctl --user disable --now promo-filter`). A mesma sessão
    nunca roda em dois lugares.

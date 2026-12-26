@@ -1,6 +1,8 @@
 .env
 *.session*
 keywords.txt
+coupons.json
+pinned_id
 .venv/
 __pycache__/
 .superpowers/
