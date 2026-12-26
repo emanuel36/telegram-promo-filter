@@ -91,3 +91,9 @@ def test_list_stays_within_the_message_limit():
     reply = format_coupon_list(many, NOW)
     assert len(re.sub("<[^>]+>", "", reply).encode("utf-16-le")) // 2 <= 4096
     assert "… e mais" in reply
+
+
+def test_store_comes_from_the_whole_title():
+    text = "Cupom 20% OFF na Amazon\nCupom: CASA20\nTambém tem na Shopee"
+    coupon = coupons_in_post(text, ["CASA20"], NOW)[0]
+    assert (coupon.store, coupon.discount) == ("Amazon", "20% OFF na Amazon")

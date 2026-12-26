@@ -7,8 +7,9 @@ caracteres com foto e 4000 sem; acima disso é cortado com "…". Cupons de desc
 na primeira linha e em monoespaçado: um toque copia. Vídeos e arquivos não são
 enviados; o link leva até eles.
 
-Posts só de cupom (com "Cupom" na primeira linha) chegam resumidos e sem foto: uma linha por
-código, com o desconto e a categoria, e links curtos para a lista, o resgate e o post.
+Posts só de cupom ("Cupom" na primeira linha, ou um título "Cupons" ou link "Pegar cupom" mais
+abaixo) chegam resumidos e sem foto: uma linha por código, com o desconto e a categoria, e links
+curtos para a lista, o resgate e o post. Convites para o grupo do próprio canal ficam de fora.
 
 Uma mensagem fixada no topo da conversa mostra a última hora em que o filtro estava no ar, as
 mensagens lidas e filtradas nas últimas 24h e a bateria. Ela se atualiza sozinha a cada 5

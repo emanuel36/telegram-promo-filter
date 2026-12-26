@@ -8,6 +8,11 @@ _TOKEN_SPLIT = re.compile(r"[\s:;,.!?()\[\]{}\"'“”–—]+")
 _CODE = re.compile(r"[A-Z0-9][A-Z0-9_-]{3,24}")
 _SPAN_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{3,29}")
 _WORDS_AFTER_KEYWORD = 4
+# "CUPOM PAGUE MENOS" names a store; "CUPOM PROMO10" or "CUPOM VOLTA FICA R$ 20" gives a code.
+_CAPITAL_PHRASE = re.compile(
+    r"[ \t(]+[A-Z]{4,}[ \t]+"
+    r"(?!(?:FICA|VALE|PARA|HOJE|AQUI|AGORA|ATIVO|LIBERADO|RENOVADO|ESGOTA\w*)\b)[A-Z]{4,}\b"
+)
 _DISCOUNT = re.compile(r"(?i)%|\boff\b|cashback")
 
 
@@ -19,9 +24,13 @@ def _after_keywords(text: str) -> Iterable[str]:
     """
     for match in _KEYWORD.finditer(text):
         rest = text[match.end() : match.end() + 80]
+        names_something = _CAPITAL_PHRASE.match(rest) is not None
         tokens = [t for t in _TOKEN_SPLIT.split(rest) if t][:_WORDS_AFTER_KEYWORD]
         for i, token in enumerate(tokens):
-            if _CODE.fullmatch(token) and (i == 0 or any(c.isdigit() for c in token)):
+            if _KEYWORD.fullmatch(token):
+                break  # the next match starts from it
+            first = i == 0 and not names_something
+            if _CODE.fullmatch(token) and (first or any(c.isdigit() for c in token)):
                 yield token
                 break
 

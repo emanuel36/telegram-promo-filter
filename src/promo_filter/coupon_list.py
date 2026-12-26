@@ -117,7 +117,7 @@ def _age(posted_at: datetime, now: datetime) -> str:
 
 
 def _line(coupon: SeenCoupon, now: datetime) -> str:
-    discount = coupon.discount.replace(" OFF", "").replace(" acima de ", " em ")
+    discount = re.sub(r"(?i) off\b", "", coupon.discount).replace(" acima de ", " em ")
     discount = re.sub(r"(\d),00\b", r"\1", discount)
     if coupon.url:
         discount = anchor(coupon.url, discount or "Abrir")
