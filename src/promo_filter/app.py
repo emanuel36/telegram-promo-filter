@@ -28,11 +28,12 @@ from promo_filter.coupon_list import (
     SeenCoupon,
     coupons_in_post,
     format_coupon_list,
+    is_ignored_coupon_post,
 )
 from promo_filter.coupon_post import format_coupon_alert, is_coupon_post
 from promo_filter.coupons import find_coupons
 from promo_filter.keywords import KeywordStore
-from promo_filter.matching import find_match
+from promo_filter.matching import Rule, find_match
 from promo_filter.pinned import PinnedMessage
 from promo_filter.status import DayCounts, format_status, read_battery
 
@@ -123,7 +124,7 @@ async def _read_last_day(
             async for message in user.iter_messages(dialog.entity):
                 if message.date < since:
                     break
-                matched = find_match(store.rules(), message.raw_text or "") is not None
+                matched = _matching_rule(store, message.raw_text or "") is not None
                 counts.add_post((message.chat_id, message.id), message.date, matched)
                 found += _coupons_in(message)
             log.info("últimas 24h de %s: %d cupons", dialog.name, len(found))
@@ -157,9 +158,13 @@ async def _keep_pinned(
         await asyncio.sleep(PINNED_INTERVAL_S)
 
 
+def _matching_rule(store: KeywordStore, text: str) -> Rule | None:
+    return None if is_ignored_coupon_post(text) else find_match(store.rules(), text)
+
+
 def _coupons_in(message: Message) -> list[SeenCoupon]:
     text = message.raw_text or ""
-    if not is_coupon_post(text):
+    if not is_coupon_post(text) or is_ignored_coupon_post(text):
         return []
     codes = find_coupons(text, _monospace_spans(message))
     return coupons_in_post(text, codes, message.date)
@@ -209,7 +214,7 @@ async def _run(config: Config) -> int:
                 history.add(_coupons_in(event.message), datetime.now(UTC))
             except Exception:  # the list must never cost an alert
                 log.exception("não consegui guardar os cupons do post")
-            rule = find_match(store.rules(), text)
+            rule = _matching_rule(store, text)
             counts.add_post((event.chat_id, event.id), event.date, rule is not None)
             if rule is None or not is_recent(event.date, datetime.now(UTC)):
                 return

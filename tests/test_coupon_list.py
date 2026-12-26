@@ -7,6 +7,7 @@ from promo_filter.coupon_list import (
     SeenCoupon,
     coupons_in_post,
     format_coupon_list,
+    is_ignored_coupon_post,
     store_name,
 )
 
@@ -97,3 +98,9 @@ def test_store_comes_from_the_whole_title():
     text = "Cupom 20% OFF na Amazon\nCupom: CASA20\nTambém tem na Shopee"
     coupon = coupons_in_post(text, ["CASA20"], NOW)[0]
     assert (coupon.store, coupon.discount) == ("Amazon", "20% OFF na Amazon")
+
+
+def test_only_coupon_posts_of_ignored_stores_are_ignored():
+    assert is_ignored_coupon_post("🔥 Cupom KaBuM 20% OFF\n🏷 Cupom: CASATECH20") is True
+    assert is_ignored_coupon_post("Cupom Shopee\n10% OFF: AAA111") is False
+    assert is_ignored_coupon_post("Monitor na KaBuM\nR$ 900\nCupom: TELA10") is False

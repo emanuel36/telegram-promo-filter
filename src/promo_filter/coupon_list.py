@@ -12,7 +12,7 @@ from html import escape, unescape
 from pathlib import Path
 
 from promo_filter.alerts import MESSAGE_LIMIT, utf16_len
-from promo_filter.coupon_post import anchor, read_coupon_post
+from promo_filter.coupon_post import anchor, is_coupon_post, read_coupon_post
 
 log = logging.getLogger(__name__)
 
@@ -27,6 +27,7 @@ _STORES = {
     "AliExpress": re.compile(r"(?i)ali\s*express"),
     "KaBuM": re.compile(r"(?i)kabum"),
 }
+IGNORED_STORES = frozenset({"KaBuM"})  # their coupon posts are neither sent nor listed
 
 
 @dataclass(frozen=True)
@@ -47,6 +48,12 @@ def store_name(title: str, text: str = "") -> str:
             if seen.search(part):
                 return name
     return OTHER_STORES
+
+
+def is_ignored_coupon_post(text: str) -> bool:
+    """Return True for a coupon post of a store in ``IGNORED_STORES``."""
+    title = text.strip().partition("\n")[0]
+    return is_coupon_post(text) and store_name(title, text) in IGNORED_STORES
 
 
 def coupons_in_post(text: str, codes: Sequence[str], posted_at: datetime) -> list[SeenCoupon]:
