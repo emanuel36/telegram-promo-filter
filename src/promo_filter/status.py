@@ -64,7 +64,7 @@ class Battery:
 def format_status(
     local_time: datetime, totals: Totals, connected: bool, battery: Battery | None
 ) -> str:
-    """Build the pinned status: '🟢 14:35 · 92% · 8 de 136 filtradas'.
+    """Build the pinned status: '🟢 No ar às 14:35', or the time and the problems.
 
     The time is the point of it: when it stops advancing, the filter has stopped. Telegram's
     pinned bar cuts the text at about 40 characters, so problems come first, one per line.
@@ -75,7 +75,6 @@ def format_status(
         connected: Whether the account connection is up.
         battery: Battery reading, or None to leave it out.
     """
-    counts = f"{totals.matched} de {totals.read} filtradas"
     problems = []
     if not connected:
         problems.append("sem conexão com os canais")
@@ -84,16 +83,16 @@ def format_status(
             problems.append(f"fora da tomada, {battery.percent}%")
         elif battery.percent < LOW_BATTERY:
             problems.append(f"bateria baixa, {battery.percent}%")
-        else:
-            counts = f"{battery.percent}% · {counts}"
     silence = local_time - totals.last_post_at if totals.last_post_at else WINDOW
     if silence > QUIET:
         problems.append(f"sem mensagens há {silence // timedelta(hours=1)}h")
     if totals.failed:
         failed = totals.failed
         problems.append("1 aviso não entregue" if failed == 1 else f"{failed} avisos não entregues")
-    mark = "🔴" if not connected else "🟡" if problems else "🟢"
-    return f"{mark} {local_time:%H:%M} · " + "\n".join([*problems, counts])
+    if not problems:
+        return f"🟢 No ar às {local_time:%H:%M}"
+    mark = "🟡" if connected else "🔴"
+    return f"{mark} {local_time:%H:%M} · " + "\n".join(problems)
 
 
 def parse_battery(output: str) -> Battery | None:

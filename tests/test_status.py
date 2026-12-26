@@ -24,11 +24,10 @@ def _totals(read: int, matched: int, failed: int = 0, hours_ago: float = 0.1) ->
 PINNED_BAR = 38  # characters the pinned bar shows on the owner's phone, with some slack
 
 
-def test_healthy_line_fits_the_pinned_bar():
+def test_healthy_line_has_only_the_time():
     line = format_status(NOW, _totals(136, 8), True, Battery(92, True))
-    assert line == "🟢 14:35 · 92% · 8 de 136 filtradas"
-    assert format_status(NOW, _totals(1, 0), True, None) == "🟢 14:35 · 0 de 1 filtradas"
-    assert len(format_status(NOW, _totals(1360, 88), True, Battery(100, True))) <= PINNED_BAR
+    assert line == "🟢 No ar às 14:35"
+    assert format_status(NOW, _totals(1, 0), True, None) == line
 
 
 def test_problems_come_first_and_fit_the_pinned_bar():
@@ -38,7 +37,6 @@ def test_problems_come_first_and_fit_the_pinned_bar():
         "fora da tomada, 41%",
         "sem mensagens há 13h",
         "2 avisos não entregues",
-        "7 de 93 filtradas",
     ]
     assert len(status.splitlines()[0]) <= PINNED_BAR
 
@@ -46,12 +44,12 @@ def test_problems_come_first_and_fit_the_pinned_bar():
 def test_each_problem_alone_is_yellow():
     good = Battery(90, True)
     low = format_status(NOW, _totals(9, 1), True, Battery(15, True))
-    assert low.startswith("🟡 14:35 · bateria baixa, 15%\n")
+    assert low == "🟡 14:35 · bateria baixa, 15%"
     failed = format_status(NOW, _totals(9, 1, 1), True, good)
-    assert failed == "🟡 14:35 · 1 aviso não entregue\n90% · 1 de 9 filtradas"
+    assert failed == "🟡 14:35 · 1 aviso não entregue"
     assert format_status(NOW, _totals(9, 1, hours_ago=9), True, good).startswith("🟢")
     nothing = format_status(NOW, Totals(0, 0, 0, None), True, good)
-    assert nothing.startswith("🟡 14:35 · sem mensagens há 24h\n")
+    assert nothing == "🟡 14:35 · sem mensagens há 24h"
 
 
 def test_parse_battery():

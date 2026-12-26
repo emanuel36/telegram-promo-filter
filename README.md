@@ -12,9 +12,10 @@ abaixo) chegam resumidos e sem foto: uma linha por código, com o desconto e a c
 curtos para a lista, o resgate e o post. Convites para o grupo do próprio canal ficam de fora,
 e posts de cupom do KaBuM não são enviados nem listados.
 
-Uma mensagem fixada no topo da conversa mostra a última hora em que o filtro estava no ar, as
-mensagens lidas e filtradas nas últimas 24h e a bateria. Ela se atualiza sozinha a cada 5
-minutos, sem notificar; se a hora parar, o filtro parou.
+Uma mensagem fixada no topo da conversa mostra a última hora em que o filtro estava no ar e, se
+houver, os problemas: sem conexão com os canais, fora da tomada, bateria baixa, muito tempo sem
+mensagens ou avisos não entregues. Ela se atualiza sozinha a cada 5 minutos, sem notificar; se a
+hora parar, o filtro parou.
 
 Ele nunca posta, reage ou marca mensagens como lidas. Grupos e conversas privadas ficam de fora.
 
