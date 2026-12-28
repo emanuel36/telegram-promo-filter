@@ -36,6 +36,7 @@ def test_code_at_the_end_of_a_discount_line():
 
 def test_capitalised_names_after_the_keyword_are_not_codes():
     assert find_coupons("🚨 CUPOM PAGUE MENOS 🚨") == []
+    assert find_coupons("CUPOM SHOPEE\nR$ 20 OFF em R$ 69") == []
     assert find_coupons("+ DE 45 cupons (DIVERSAS CATEGORIAS)") == []
     assert find_coupons("QUEM TIVER O CUPOM SPARCELADO FICA R$252,59") == ["SPARCELADO"]
     assert find_coupons("CUPOM NATAL VALE R$ 20") == ["NATAL"]

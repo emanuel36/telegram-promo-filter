@@ -15,7 +15,6 @@ from telethon.tl.types import Message, MessageEntityCode, MessageEntityPre
 
 from promo_filter.alerts import (
     CAPTION_LIMIT,
-    Deduper,
     format_alert,
     is_recent,
     message_link,
@@ -32,6 +31,7 @@ from promo_filter.coupon_list import (
 )
 from promo_filter.coupon_post import format_coupon_alert, is_coupon_post
 from promo_filter.coupons import find_coupons
+from promo_filter.duplicates import SentAlerts
 from promo_filter.keywords import KeywordStore
 from promo_filter.matching import Rule, find_match
 from promo_filter.pinned import PinnedMessage
@@ -187,7 +187,8 @@ async def _run(config: Config) -> int:
     user, bot = _clients(config)
     store = KeywordStore(config.data_dir / "keywords.txt")
     history = CouponHistory(config.data_dir / "coupons.json")
-    dedup = Deduper()
+    sent = SentAlerts(config.data_dir / "sent_alerts.json")
+    sending = asyncio.Lock()
     counts = DayCounts()
     pinned = PinnedMessage(bot, config.owner_id, config.data_dir / "pinned_id")
 
@@ -218,30 +219,35 @@ async def _run(config: Config) -> int:
             counts.add_post((event.chat_id, event.id), event.date, rule is not None)
             if rule is None or not is_recent(event.date, datetime.now(UTC)):
                 return
-            if dedup.is_duplicate(text):
-                return
             link = message_link(getattr(chat, "username", None), event.chat_id, event.id)
             title = getattr(chat, "title", "") or str(event.chat_id)
             log.info("match %r em %s: %s", rule.raw, title, link)
             coupons = find_coupons(text, _monospace_spans(event.message))
-            try:
-                only_coupons = is_coupon_post(text)
-                photo = None if only_coupons else await _photo(user, event)
-                if photo:
-                    caption = format_alert(
-                        title, rule, text, link, limit=CAPTION_LIMIT, coupons=coupons
-                    )
-                    await bot.send_file(config.owner_id, photo, caption=caption, parse_mode="html")
-                else:
-                    alert = format_coupon_alert(text, coupons, link) if only_coupons else None
-                    alert = alert or format_alert(title, rule, text, link, coupons=coupons)
-                    await bot.send_message(
-                        config.owner_id, alert, link_preview=False, parse_mode="html"
-                    )
-            except Exception:
-                counts.add_failure(datetime.now(UTC))
-                dedup.forget(text)
-                raise
+            async with sending:  # copies wait, so one of them goes out if the first fails
+                offer = sent.new_offer(text, coupons, event.date)
+                if offer is None:
+                    log.info("repetido, não enviado: %s", link)
+                    return
+                try:
+                    only_coupons = is_coupon_post(text)
+                    photo = None if only_coupons else await _photo(user, event)
+                    if photo:
+                        caption = format_alert(
+                            title, rule, text, link, limit=CAPTION_LIMIT, coupons=coupons
+                        )
+                        await bot.send_file(
+                            config.owner_id, photo, caption=caption, parse_mode="html"
+                        )
+                    else:
+                        alert = format_coupon_alert(text, coupons, link) if only_coupons else None
+                        alert = alert or format_alert(title, rule, text, link, coupons=coupons)
+                        await bot.send_message(
+                            config.owner_id, alert, link_preview=False, parse_mode="html"
+                        )
+                except Exception:
+                    counts.add_failure(datetime.now(UTC))
+                    raise
+                sent.add(offer)
         except Exception:
             log.exception("falha ao processar post")
 

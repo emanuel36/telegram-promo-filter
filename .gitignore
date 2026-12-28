@@ -3,6 +3,7 @@
 keywords.txt
 coupons.json
 pinned_id
+sent_alerts.json
 .venv/
 __pycache__/
 .superpowers/
