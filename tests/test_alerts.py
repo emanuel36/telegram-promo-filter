@@ -2,7 +2,7 @@ import html
 import re
 from datetime import datetime, timedelta, timezone
 
-from promo_filter.alerts import Deduper, format_alert, is_recent, message_link
+from promo_filter.alerts import format_alert, is_recent, message_link
 from promo_filter.matching import parse_rule
 
 
@@ -13,16 +13,6 @@ def test_public_channel_link():
 def test_private_channel_link_accepts_both_id_forms():
     assert message_link(None, -1001234567890, 45) == "https://t.me/c/1234567890/45"
     assert message_link(None, 1234567890, 45) == "https://t.me/c/1234567890/45"
-
-
-def test_deduper_window():
-    now = [0.0]
-    dedup = Deduper(window_s=600, clock=lambda: now[0])
-    assert dedup.is_duplicate("SSD 1TB por R$ 299") is False
-    now[0] = 60
-    assert dedup.is_duplicate("ssd 1tb por r$ 299") is True
-    now[0] = 661
-    assert dedup.is_duplicate("SSD 1TB por R$ 299") is False
 
 
 def _utf16_len(text: str) -> int:
@@ -52,13 +42,6 @@ def test_format_alert_keeps_text_that_fits():
 def test_format_alert_text_only_limit_is_4096():
     alert = format_alert("C", parse_rule("ssd"), "z" * 5000, "L")
     assert _utf16_len(alert) == 4096
-
-
-def test_deduper_forget_allows_retry():
-    dedup = Deduper(window_s=600, clock=lambda: 0.0)
-    assert dedup.is_duplicate("SSD") is False
-    dedup.forget("ssd")
-    assert dedup.is_duplicate("SSD") is False
 
 
 def test_is_recent_uses_24h_limit():

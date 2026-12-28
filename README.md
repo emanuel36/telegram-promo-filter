@@ -12,6 +12,10 @@ abaixo) chegam resumidos e sem foto: uma linha por código, com o desconto e a c
 curtos para a lista, o resgate e o post. Convites para o grupo do próprio canal ficam de fora,
 e posts de cupom do KaBuM não são enviados nem listados.
 
+A mesma oferta postada por mais de um canal chega uma vez só, mesmo com texto diferente. Um cupom
+volta a avisar depois de 12h, ou antes se vier com um código novo; um produto, depois de 24h, ou
+antes se o preço baixar.
+
 Uma mensagem fixada no topo da conversa mostra a última hora em que o filtro estava no ar e, se
 houver, os problemas: sem conexão com os canais, fora da tomada, bateria baixa, muito tempo sem
 mensagens ou avisos não entregues. Ela se atualiza sozinha a cada 5 minutos, sem notificar; se a

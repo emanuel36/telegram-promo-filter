@@ -1,12 +1,11 @@
-"""Alert text, message links and suppression of reposts."""
+"""Alert text and message links."""
 
 import re
-import time
-from collections.abc import Callable, Sequence
+from collections.abc import Sequence
 from datetime import datetime, timedelta
 from html import escape
 
-from promo_filter.matching import Rule, normalize
+from promo_filter.matching import Rule
 
 MESSAGE_LIMIT = 4096  # Telegram text message limit
 CAPTION_LIMIT = 1024  # Telegram media caption limit
@@ -30,36 +29,6 @@ def message_link(username: str | None, channel_id: int, msg_id: int) -> str:
     if channel_id < 0 and bare.startswith("100"):
         bare = bare[3:]
     return f"https://t.me/c/{bare}/{msg_id}"
-
-
-class Deduper:
-    """Report texts already seen within a time window.
-
-    Args:
-        window_s: How long a text counts as seen, in seconds.
-        clock: Monotonic time source.
-    """
-
-    def __init__(
-        self, window_s: float = 600, clock: Callable[[], float] = time.monotonic
-    ) -> None:
-        self._window_s = window_s
-        self._clock = clock
-        self._seen: dict[str, float] = {}
-
-    def is_duplicate(self, text: str) -> bool:
-        """Return True when the same text was seen within the window; record it otherwise."""
-        now = self._clock()
-        self._seen = {k: t for k, t in self._seen.items() if now - t <= self._window_s}
-        key = normalize(text)
-        if key in self._seen:
-            return True
-        self._seen[key] = now
-        return False
-
-    def forget(self, text: str) -> None:
-        """Drop ``text`` so a later repost alerts again (used when sending the alert failed)."""
-        self._seen.pop(normalize(text), None)
 
 
 def utf16_len(text: str) -> int:

@@ -7,6 +7,7 @@ _KEYWORD = re.compile(r"(?i)\b(?:cupo[mn]s?|c[oó]digos?)\b")
 _TOKEN_SPLIT = re.compile(r"[\s:;,.!?()\[\]{}\"'“”–—]+")
 _CODE = re.compile(r"[A-Z0-9][A-Z0-9_-]{3,24}")
 _SPAN_CODE = re.compile(r"[A-Za-z0-9][A-Za-z0-9_-]{3,29}")
+_STORES = frozenset("SHOPEE AMAZON MAGALU KABUM ALIEXPRESS TEMU SHEIN".split())
 _WORDS_AFTER_KEYWORD = 4
 # "CUPOM PAGUE MENOS" names a store; "CUPOM PROMO10" or "CUPOM VOLTA FICA R$ 20" gives a code.
 _CAPITAL_PHRASE = re.compile(
@@ -29,6 +30,8 @@ def _after_keywords(text: str) -> Iterable[str]:
         for i, token in enumerate(tokens):
             if _KEYWORD.fullmatch(token):
                 break  # the next match starts from it
+            if token in _STORES:
+                continue
             first = i == 0 and not names_something
             if _CODE.fullmatch(token) and (first or any(c.isdigit() for c in token)):
                 yield token
